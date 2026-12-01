@@ -19,5 +19,10 @@ export function ToastProvider({ children }) {
   );
 }
 export function errMsg(e, fallback = 'Something went wrong') {
-  return e?.response?.data?.error?.message || e?.response?.data?.detail || e?.message || fallback;
+  const detail = e?.response?.data?.detail;
+  const formattedDetail = Array.isArray(detail)
+    ? detail.map((d) => d?.msg || (typeof d === 'string' ? d : JSON.stringify(d))).join('; ')
+    : (detail && typeof detail === 'object' ? (detail.message || JSON.stringify(detail)) : detail);
+  const raw = e?.response?.data?.error?.message || formattedDetail || e?.message || fallback;
+  return typeof raw === 'string' ? raw : fallback;
 }

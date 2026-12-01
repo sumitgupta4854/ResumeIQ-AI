@@ -178,7 +178,7 @@ export async function screenUploadedCandidates(req, res, next) {
     const payloadResumes = docs.map((d) => ({
       id: String(d._id),
       filename: d.filename,
-      text: d.extractedText
+      text: (d.extractedText || '').slice(0, 20000)
     }));
 
     let ai;
@@ -199,14 +199,17 @@ export async function screenUploadedCandidates(req, res, next) {
     } catch (aiErr) {
       if (aiErr?.status !== 404) throw aiErr;
       // Fallback when remote AI service only exposes /match-candidates
-      const combinedReq = [
-        jobTitle,
+      let combinedReq = [
+        jobTitle ? `Role: ${jobTitle}` : '',
         skillsList.length ? `Skills: ${skillsList.join(', ')}` : '',
         requiredExperience ? `Experience: ${requiredExperience}` : '',
         education ? `Education: ${education}` : '',
         preferredLocation ? `Location: ${preferredLocation}` : '',
         additionalRequirements || ''
-      ].filter(Boolean).join('. ');
+      ].filter(Boolean).join('. ').slice(0, 20000);
+      if (combinedReq.length < 10) {
+        combinedReq = `Looking for ${combinedReq || 'qualified'} candidate`;
+      }
       const legacy = await aiFetch('/match-candidates', {
         body: { requirements: combinedReq, resumes: payloadResumes },
         timeoutMs: 90000

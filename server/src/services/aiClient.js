@@ -12,7 +12,15 @@ export async function aiFetch(path, { method = 'POST', body = null, timeoutMs = 
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data?.detail || data?.error?.message || `AI service error (${res.status})`);
+      let detailMsg = '';
+      if (Array.isArray(data?.detail)) {
+        detailMsg = data.detail.map((d) => d?.msg || (typeof d === 'string' ? d : JSON.stringify(d))).join('; ');
+      } else if (data?.detail && typeof data.detail === 'object') {
+        detailMsg = data.detail.message || JSON.stringify(data.detail);
+      } else if (typeof data?.detail === 'string') {
+        detailMsg = data.detail;
+      }
+      const err = new Error(detailMsg || data?.error?.message || `AI service error (${res.status})`);
       err.status = res.status < 500 ? res.status : 502;
       throw err;
     }
