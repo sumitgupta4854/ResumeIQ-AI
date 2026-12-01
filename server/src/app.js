@@ -16,8 +16,28 @@ import candidateRoutes from './routes/candidates.js';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(helmet());
-  app.use(cors({ origin: env.frontendUrl.split(','), credentials: true }));
+
+  const allowedOrigins = new Set(
+    env.frontendUrl.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean)
+  );
+  app.use(cors({
+    origin(origin, cb) {
+      if (!origin) return cb(null, true);
+      const clean = origin.replace(/\/$/, '');
+      if (allowedOrigins.has(clean) || /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(clean)) {
+        return cb(null, true);
+      }
+      if (!process.env.VERCEL && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)) {
+        return cb(null, true);
+      }
+      return cb(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Token'],
+    exposedHeaders: ['X-Guest-Token']
+  }));
   app.use(express.json({ limit: '2mb' }));
   app.use(morgan('dev'));
 

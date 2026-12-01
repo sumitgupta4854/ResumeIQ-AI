@@ -175,23 +175,77 @@ export async function screenUploadedCandidates(req, res, next) {
       ? requiredSkills
       : String(requiredSkills || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-    const ai = await aiFetch('/screen-candidates', {
-      body: {
-        job_title: jobTitle,
-        required_skills: skillsList,
-        required_experience: requiredExperience || '',
-        education: education || '',
-        preferred_location: preferredLocation || '',
-        additional_requirements: additionalRequirements || '',
-        candidates_required: Number(candidatesRequired) || 5,
-        resumes: docs.map((d) => ({
-          id: String(d._id),
-          filename: d.filename,
-          text: d.extractedText
-        }))
-      },
-      timeoutMs: 90000
-    });
+    const payloadResumes = docs.map((d) => ({
+      id: String(d._id),
+      filename: d.filename,
+      text: d.extractedText
+    }));
+
+    let ai;
+    try {
+      ai = await aiFetch('/screen-candidates', {
+        body: {
+          job_title: jobTitle,
+          required_skills: skillsList,
+          required_experience: requiredExperience || '',
+          education: education || '',
+          preferred_location: preferredLocation || '',
+          additional_requirements: additionalRequirements || '',
+          candidates_required: Number(candidatesRequired) || 5,
+          resumes: payloadResumes
+        },
+        timeoutMs: 90000
+      });
+    } catch (aiErr) {
+      if (aiErr?.status !== 404) throw aiErr;
+      // Fallback when remote AI service only exposes /match-candidates
+      const combinedReq = [
+        jobTitle,
+        skillsList.length ? `Skills: ${skillsList.join(', ')}` : '',
+        requiredExperience ? `Experience: ${requiredExperience}` : '',
+        education ? `Education: ${education}` : '',
+        preferredLocation ? `Location: ${preferredLocation}` : '',
+        additionalRequirements || ''
+      ].filter(Boolean).join('. ');
+      const legacy = await aiFetch('/match-candidates', {
+        body: { requirements: combinedReq, resumes: payloadResumes },
+        timeoutMs: 90000
+      });
+      const docMap = new Map(docs.map((d) => [String(d._id), d]));
+      const limit = Math.max(1, Math.min(Number(candidatesRequired) || 5, (legacy.candidates || []).length));
+      ai = {
+        requirements: legacy.requirements,
+        total_analyzed: docs.length,
+        returned_count: limit,
+        method: legacy.method,
+        candidates: (legacy.candidates || []).slice(0, limit).map((c, idx) => {
+          const d = docMap.get(String(c.id));
+          const p = c.profile || {};
+          const rawName = (d?.filename || 'Candidate').replace(/\.pdf$/i, '').replace(/[_\-]+/g, ' ').trim();
+          return {
+            id: c.id,
+            rank: idx + 1,
+            filename: d?.filename || 'resume.pdf',
+            name: rawName || 'Candidate',
+            contact: {},
+            job_title: p.job_title || null,
+            experience_years: p.experience_years ?? null,
+            skills: p.skills || [],
+            education: p.degree || p.education || null,
+            education_level: p.education || null,
+            location: p.location || null,
+            match_score: c.match_score ?? 0,
+            breakdown: c.breakdown || {},
+            notes: c.notes || {},
+            matched_skills: c.matched_skills || [],
+            missing_skills: c.missing_skills || [],
+            strengths: (c.matched_skills || []).length ? [`Matches skills: ${c.matched_skills.slice(0, 5).join(', ')}`] : ['Relevant resume content'],
+            weaknesses: (c.missing_skills || []).length ? [`Missing skills: ${c.missing_skills.slice(0, 5).join(', ')}`] : [],
+            selection_reason: `Ranked #${idx + 1} with ${c.match_score ?? 0}% overall match.`
+          };
+        })
+      };
+    }
 
     if (req.isGuest) {
       await GuestUsage.findOneAndUpdate(

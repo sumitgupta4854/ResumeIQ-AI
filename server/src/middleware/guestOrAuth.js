@@ -40,7 +40,9 @@ function verifyGuestCookie(raw) {
 export async function guestOrAuth(req, res, next) {
   try {
     const cookies = parseCookies(req.headers.cookie || '');
-    let guestId = verifyGuestCookie(cookies[COOKIE_NAME]);
+    const headerGuest = req.headers['x-guest-token'];
+    let guestId = verifyGuestCookie(typeof headerGuest === 'string' ? headerGuest : '')
+      || verifyGuestCookie(cookies[COOKIE_NAME]);
 
     let token = null;
     const header = req.headers.authorization || '';
@@ -64,10 +66,16 @@ export async function guestOrAuth(req, res, next) {
       }
     }
 
+    const isNewGuest = !guestId;
     if (!guestId) {
       guestId = crypto.randomUUID();
-      const isProd = env.nodeEnv === 'production';
-      res.cookie(COOKIE_NAME, signGuestId(guestId), {
+    }
+    const signed = signGuestId(guestId);
+    res.setHeader('X-Guest-Token', signed);
+
+    if (isNewGuest) {
+      const isProd = env.nodeEnv === 'production' || Boolean(process.env.VERCEL);
+      res.cookie(COOKIE_NAME, signed, {
         httpOnly: true,
         sameSite: isProd ? 'none' : 'lax',
         secure: isProd,

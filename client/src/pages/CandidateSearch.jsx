@@ -103,7 +103,7 @@ export default function CandidateSearch() {
     if (!validPdfs.length) return;
 
     setUploading(true);
-    const chunkSize = 10;
+    const chunkSize = import.meta.env.PROD ? 1 : 10;
     let totalUploaded = 0;
     const failedItems = [];
 
