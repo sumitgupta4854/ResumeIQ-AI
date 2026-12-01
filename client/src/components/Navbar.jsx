@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { BrainCircuit, LayoutDashboard, LogIn, LogOut, Moon, Sun, UserPlus } from 'lucide-react';
+import { BrainCircuit, FileCheck2, LayoutDashboard, LogIn, LogOut, Moon, Sun, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 
@@ -23,6 +23,8 @@ export default function Navbar() {
           </button>
           {!user ? (
             <>
+              <Link className="btn btn-ghost nav-action" to="/analyze-resume" aria-label="Analyze Resume"><FileCheck2 size={15} /><span>Analyze Resume</span></Link>
+              <Link className="btn btn-ghost nav-action" to="/find-candidates" aria-label="Find Candidates"><Users size={15} /><span>Find Candidates</span></Link>
               <Link className="btn nav-action" to="/login" aria-label="Login"><LogIn size={15} /><span>Login</span></Link>
               <Link className="btn btn-primary nav-action" to="/register" aria-label="Get started"><UserPlus size={15} /><span>Get started</span></Link>
             </>

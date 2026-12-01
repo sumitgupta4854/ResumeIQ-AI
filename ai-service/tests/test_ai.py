@@ -24,3 +24,35 @@ def test_match():
 def test_improve():
     r = client.post("/improve-resume", json={"task": "bullet", "original": "worked on api stuff"})
     assert r.status_code == 200
+
+def test_screen_candidates():
+    resumes = [
+        {
+            "id": "r1",
+            "filename": "alice_python.pdf",
+            "text": "Alice Smith\nalice@example.com\n+1 555-222-3333\nPython Developer with 4 years of experience.\nSkills: Python, Django, SQL, PostgreSQL, Docker.\nEducation: B.Tech Computer Science.\nLocation: Bangalore",
+        },
+        {
+            "id": "r2",
+            "filename": "bob_frontend.pdf",
+            "text": "Bob Jones\nbob@example.com\nFrontend Developer with 2 years of experience.\nSkills: React, CSS, HTML.\nEducation: B.Sc.",
+        },
+    ]
+    r = client.post("/screen-candidates", json={
+        "job_title": "Python Developer",
+        "required_skills": ["Python", "Django", "SQL"],
+        "required_experience": "2-5 years",
+        "education": "Bachelor's",
+        "preferred_location": "Bangalore",
+        "additional_requirements": "",
+        "candidates_required": 1,
+        "resumes": resumes,
+    })
+    assert r.status_code == 200
+    data = r.json()
+    assert data["total_analyzed"] == 2
+    assert data["returned_count"] == 1
+    assert data["candidates"][0]["name"] == "Alice Smith"
+    assert data["candidates"][0]["rank"] == 1
+    assert "Python" in data["candidates"][0]["matched_skills"]
+    assert data["candidates"][0]["contact"]["email"] == "alice@example.com"

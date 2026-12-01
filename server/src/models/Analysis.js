@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 
 const analysisSchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: false, index: true },
+  guestId: { type: String, default: null, index: true },
   resumeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Resume', required: true, index: true },
   overallScore: { type: Number, required: true, min: 0, max: 100 },
   categoryScores: { type: Map, of: Number, default: {} },

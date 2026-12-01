@@ -19,6 +19,9 @@ export default function App() {
       <Navbar />
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/analyze-resume" element={<main className="container section"><Upload /></main>} />
+        <Route path="/report/:id" element={<main className="container section"><Report /></main>} />
+        <Route path="/find-candidates" element={<main className="container section"><CandidateSearch /></main>} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/app" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>

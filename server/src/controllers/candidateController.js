@@ -1,6 +1,230 @@
 import { User } from '../models/User.js';
 import { Resume } from '../models/Resume.js';
+import { CandidateResume } from '../models/CandidateResume.js';
+import { GuestUsage } from '../models/GuestUsage.js';
 import { aiFetch } from '../services/aiClient.js';
+
+const FREE_GUEST_LIMIT = 5;
+
+async function getUsageInfo(req) {
+  if (!req.isGuest) {
+    return { authenticated: true, freeLimit: FREE_GUEST_LIMIT, used: 0, remaining: null };
+  }
+  const record = await GuestUsage.findOne({ guestId: req.guestId }).lean();
+  const used = record?.analysesUsed || 0;
+  return {
+    authenticated: false,
+    freeLimit: FREE_GUEST_LIMIT,
+    used,
+    remaining: Math.max(0, FREE_GUEST_LIMIT - used)
+  };
+}
+
+export async function getCandidateUsage(req, res, next) {
+  try {
+    const usage = await getUsageInfo(req);
+    res.json({ success: true, data: usage });
+  } catch (e) { next(e); }
+}
+
+export async function listUploadedCandidateResumes(req, res, next) {
+  try {
+    const docs = await CandidateResume.find({ ownerKey: { $in: req.ownerKeys } })
+      .select('filename sizeBytes mimeType createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({
+      success: true,
+      data: {
+        resumes: docs.map((d) => ({
+          id: String(d._id),
+          filename: d.filename,
+          sizeBytes: d.sizeBytes,
+          mimeType: d.mimeType,
+          status: 'ready',
+          createdAt: d.createdAt
+        }))
+      }
+    });
+  } catch (e) { next(e); }
+}
+
+export async function uploadCandidateResumes(req, res, next) {
+  try {
+    const files = req.files || [];
+    if (!files.length) {
+      return res.status(400).json({ success: false, error: { message: 'Please upload at least one PDF resume.' } });
+    }
+
+    const uploaded = [];
+    const failed = [];
+
+    for (const file of files) {
+      try {
+        const extracted = await aiFetch('/extract-text', {
+          body: {
+            filename: file.originalname,
+            file_base64: file.buffer.toString('base64')
+          },
+          timeoutMs: 30000
+        });
+        const text = (extracted?.text || '').trim();
+        if (text.length < 30) {
+          failed.push({ filename: file.originalname, error: 'Insufficient readable text in PDF.' });
+          continue;
+        }
+        const doc = await CandidateResume.create({
+          ownerKey: req.ownerKey,
+          filename: file.originalname,
+          sizeBytes: file.size,
+          mimeType: file.mimetype || 'application/pdf',
+          extractedText: text,
+          pdfData: file.buffer
+        });
+        uploaded.push({
+          id: String(doc._id),
+          filename: doc.filename,
+          sizeBytes: doc.sizeBytes,
+          mimeType: doc.mimeType,
+          status: 'ready',
+          createdAt: doc.createdAt
+        });
+      } catch (err) {
+        failed.push({ filename: file.originalname, error: err?.message || 'Failed to parse PDF' });
+      }
+    }
+
+    res.status(uploaded.length ? 201 : 422).json({
+      success: uploaded.length > 0,
+      data: { uploaded, failed },
+      ...(uploaded.length === 0 ? { error: { message: failed[0]?.error || 'No valid PDFs could be processed.' } } : {})
+    });
+  } catch (e) { next(e); }
+}
+
+export async function getUploadedCandidatePdf(req, res, next) {
+  try {
+    const doc = await CandidateResume.findOne({ _id: req.params.id, ownerKey: { $in: req.ownerKeys } }).lean();
+    if (!doc || !doc.pdfData) {
+      return res.status(404).json({ success: false, error: { message: 'Resume PDF not found.' } });
+    }
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    const safeName = (doc.filename || 'candidate_resume.pdf').replace(/[^\w.\- ]+/g, '_');
+    const buf = Buffer.isBuffer(doc.pdfData) ? doc.pdfData : Buffer.from(doc.pdfData.buffer || doc.pdfData);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="${safeName}"`);
+    res.setHeader('Content-Length', String(buf.length));
+    res.send(buf);
+  } catch (e) { next(e); }
+}
+
+export async function deleteUploadedCandidateResume(req, res, next) {
+  try {
+    const deleted = await CandidateResume.findOneAndDelete({
+      _id: req.params.id,
+      ownerKey: { $in: req.ownerKeys }
+    }).lean();
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: { message: 'Resume not found.' } });
+    }
+    res.json({ success: true, data: { id: String(deleted._id) } });
+  } catch (e) { next(e); }
+}
+
+export async function screenUploadedCandidates(req, res, next) {
+  try {
+    if (req.isGuest) {
+      const usage = await getUsageInfo(req);
+      if (usage.used >= FREE_GUEST_LIMIT) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'FREE_LIMIT_REACHED',
+            message: 'You have used all 5 free guest analyses. Please sign up or log in to continue.',
+            used: usage.used,
+            freeLimit: FREE_GUEST_LIMIT
+          }
+        });
+      }
+    }
+
+    const {
+      jobTitle,
+      requiredSkills = [],
+      requiredExperience = '',
+      education = '',
+      preferredLocation = '',
+      additionalRequirements = '',
+      candidatesRequired = 5,
+      resumeIds
+    } = req.body;
+
+    const query = { ownerKey: { $in: req.ownerKeys } };
+    if (Array.isArray(resumeIds) && resumeIds.length > 0) {
+      query._id = { $in: resumeIds };
+    }
+    const docs = await CandidateResume.find(query).select('filename sizeBytes extractedText').lean();
+    if (!docs.length) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Please upload at least one candidate PDF resume before screening.' }
+      });
+    }
+
+    const skillsList = Array.isArray(requiredSkills)
+      ? requiredSkills
+      : String(requiredSkills || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+    const ai = await aiFetch('/screen-candidates', {
+      body: {
+        job_title: jobTitle,
+        required_skills: skillsList,
+        required_experience: requiredExperience || '',
+        education: education || '',
+        preferred_location: preferredLocation || '',
+        additional_requirements: additionalRequirements || '',
+        candidates_required: Number(candidatesRequired) || 5,
+        resumes: docs.map((d) => ({
+          id: String(d._id),
+          filename: d.filename,
+          text: d.extractedText
+        }))
+      },
+      timeoutMs: 90000
+    });
+
+    if (req.isGuest) {
+      await GuestUsage.findOneAndUpdate(
+        { guestId: req.guestId },
+        { $inc: { analysesUsed: 1 }, $set: { updatedAt: new Date() } },
+        { upsert: true, new: true }
+      );
+    }
+
+    const usage = await getUsageInfo(req);
+    const docById = new Map(docs.map((d) => [String(d._id), d]));
+
+    const candidates = (ai.candidates || []).map((c) => {
+      const doc = docById.get(String(c.id));
+      return {
+        ...c,
+        sizeBytes: doc?.sizeBytes ?? null
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        requirements: ai.requirements,
+        totalAnalyzed: ai.total_analyzed ?? docs.length,
+        returnedCount: ai.returned_count ?? candidates.length,
+        candidates,
+        method: ai.method,
+        usage
+      }
+    });
+  } catch (e) { next(e); }
+}
 
 function initials(name = '') {
   return name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || 'C';

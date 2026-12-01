@@ -26,7 +26,8 @@ export default function Landing() {
         <h1>Resumes that get <span className="gradient-text">read</span>,<br />scores you can <span className="gradient-text">trust</span>.</h1>
         <p>ResumeIQ AI extracts your resume text, scores it with explainable checks, matches it to job descriptions, and helps you improve — no paid API needed.</p>
         <div className="hero-cta">
-          <Link className="btn btn-primary" to="/register">Analyze my resume</Link>
+          <Link className="btn btn-primary" to="/analyze-resume">Analyze my resume (5 Free)</Link>
+          <Link className="btn" to="/find-candidates">Find Candidates (5 Free)</Link>
           <Link className="btn" to="/login">I have an account</Link>
         </div>
         <div className="hero-stats">

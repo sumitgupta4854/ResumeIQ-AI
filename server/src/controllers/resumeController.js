@@ -22,9 +22,10 @@ export async function uploadResume(req, res, next) {
       return res.status(422).json({ success: false, error: { message: 'Could not extract readable text. File may be scanned, encrypted, corrupt, or empty.' } });
     }
 
-    const retain = req.user.preferences?.retainResumeText ?? env.retainText;
+    const retain = req.user ? (req.user.preferences?.retainResumeText ?? env.retainText) : true;
     const resume = await Resume.create({
-      userId: req.user._id,
+      userId: req.user ? req.user._id : null,
+      guestId: req.isGuest ? req.guestId : null,
       title: path.basename(req.file.originalname, path.extname(req.file.originalname)).slice(0, 120),
       originalFilename: req.file.originalname,
       fileType: ext,

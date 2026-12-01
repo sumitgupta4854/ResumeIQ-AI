@@ -20,3 +20,13 @@ class ImproveRequest(BaseModel):
 class CandidateMatchRequest(BaseModel):
     requirements: str = Field(min_length=10, max_length=20000)
     resumes: List[Dict[str, str]] # List of { id, text }
+
+class CandidateScreenRequest(BaseModel):
+    job_title: str = Field(min_length=2, max_length=140)
+    required_skills: List[str] = Field(default_factory=list)
+    required_experience: str = Field(default="", max_length=100)
+    education: str = Field(default="", max_length=120)
+    preferred_location: str = Field(default="", max_length=120)
+    additional_requirements: str = Field(default="", max_length=20000)
+    candidates_required: int = Field(default=5, ge=1, le=100)
+    resumes: List[Dict[str, str]] = Field(min_length=1)

@@ -1,13 +1,13 @@
 import express from 'express';
 import { uploadResume, listResumes, getResume, deleteResume } from '../controllers/resumeController.js';
 import { authRequired } from '../middleware/auth.js';
+import { guestOrAuth } from '../middleware/guestOrAuth.js';
 import { validateObjectIdParam } from '../middleware/validate.js';
 import { upload } from '../middleware/upload.js';
 import { env } from '../config/env.js';
 
 const router = express.Router();
-router.use(authRequired);
-router.post('/upload', (req, res, next) => {
+router.post('/upload', guestOrAuth, (req, res, next) => {
   upload.single('resume')(req, res, (err) => {
     if (err) {
       const status = err.status || 400;
@@ -17,6 +17,7 @@ router.post('/upload', (req, res, next) => {
     next();
   });
 }, uploadResume);
+router.use(authRequired);
 router.get('/', listResumes);
 router.get('/:id', validateObjectIdParam('id'), getResume);
 router.delete('/:id', validateObjectIdParam('id'), deleteResume);

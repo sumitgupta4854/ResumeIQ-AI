@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException
-from ..schemas.models import ExtractRequest, AnalyzeRequest, MatchRequest, ImproveRequest, CandidateMatchRequest
+from ..schemas.models import ExtractRequest, AnalyzeRequest, MatchRequest, ImproveRequest, CandidateMatchRequest, CandidateScreenRequest
 from ..services.parser import extract_text
 from ..services.scoring import score_resume
 from ..services.matching import match_job, match_candidates
+from ..services.candidate_screening import screen_candidates
 from ..services.improve import improve
 from ..config import settings
 
@@ -44,6 +45,22 @@ def match_candidates_route(req: CandidateMatchRequest):
         return match_candidates(req.requirements, req.resumes)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Candidate match failed: {e}")
+
+@router.post("/screen-candidates")
+def screen_candidates_route(req: CandidateScreenRequest):
+    try:
+        return screen_candidates(
+            job_title=req.job_title,
+            required_skills=req.required_skills,
+            required_experience=req.required_experience,
+            education=req.education,
+            preferred_location=req.preferred_location,
+            additional_requirements=req.additional_requirements,
+            candidates_required=req.candidates_required,
+            resumes=req.resumes,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Candidate screening failed: {e}")
 
 @router.get("/health")
 def health():

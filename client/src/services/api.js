@@ -4,7 +4,7 @@ import axios from 'axios';
 const PROD_API_URL = 'https://resumeiq-server-delta.vercel.app';
 const baseURL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? PROD_API_URL : 'http://localhost:5000');
 
-const api = axios.create({ baseURL, timeout: 90000 });
+const api = axios.create({ baseURL, timeout: 90000, withCredentials: true });
 api.interceptors.request.use((cfg) => {
   const t = localStorage.getItem('resumeiq_token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
