@@ -737,7 +737,9 @@ label { font-weight: 600; font-size: 14px; display: block; }
   position: absolute;
   top: calc(100% + 10px);
   left: 0;
-  width: 272px;
+  width: 276px;
+  min-width: 276px;
+  max-width: calc(100vw - 24px);
   padding: 14px;
   z-index: 80;
   background: var(--card);
@@ -745,12 +747,15 @@ label { font-weight: 600; font-size: 14px; display: block; }
   border-radius: 16px;
   box-shadow: var(--shadow-lg);
   animation: fc-pop .16s ease-out;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
 }
 .profile-dropdown-head {
   display: flex; align-items: center; gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
+.profile-dropdown-head > div { flex: 1; min-width: 0; }
 .profile-dropdown-actions { display: grid; gap: 4px; margin-top: 10px; }
 .profile-menu-item {
   justify-content: flex-start;
@@ -760,7 +765,9 @@ label { font-weight: 600; font-size: 14px; display: block; }
   border-radius: 12px;
   gap: 10px;
   font-size: 14px;
+  white-space: nowrap;
 }
+.profile-menu-item svg { flex: 0 0 auto; }
 .profile-menu-item:hover { transform: none; background: var(--bg-soft); }
 
 @media (max-width: 520px) {
@@ -770,7 +777,8 @@ label { font-weight: 600; font-size: 14px; display: block; }
     left: 12px;
     right: 12px;
     width: auto;
-    max-width: 360px;
+    min-width: 0;
+    max-width: 340px;
     padding: 16px;
     max-height: calc(100vh - 84px);
     overflow-y: auto;

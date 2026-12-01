@@ -15,6 +15,9 @@ function fallbackVerdict(score) {
 export async function matchJob(req, res, next) {
   try {
     const { resumeId, jobTitle = '', jobDescription } = req.body;
+    if (!/^[a-fA-F0-9]{24}$/.test(resumeId || '')) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid resumeId' } });
+    }
     const resume = await Resume.findOne({ _id: resumeId, userId: req.user._id });
     if (!resume) return res.status(404).json({ success: false, error: { message: 'Resume not found' } });
     if (!resume.extractedText) return res.status(422).json({ success: false, error: { message: 'Resume text not retained' } });

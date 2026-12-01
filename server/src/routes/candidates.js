@@ -25,7 +25,18 @@ const router = express.Router();
 // Enhanced Find Candidate routes (guest-accessible with 5 free analyses, unlimited when logged in)
 router.get('/usage', guestOrAuth, getCandidateUsage);
 router.get('/resumes', guestOrAuth, listUploadedCandidateResumes);
-router.post('/upload', guestOrAuth, candidateUpload.array('resumes', 50), uploadCandidateResumes);
+router.post('/upload', guestOrAuth, (req, res, next) => {
+  candidateUpload.array('resumes', 50)(req, res, (err) => {
+    if (err) {
+      const status = err.status || 400;
+      const msg = err.code === 'LIMIT_FILE_SIZE'
+        ? 'One or more PDFs exceed the size limit (max 10MB).'
+        : (err.message || 'Upload failed');
+      return res.status(status).json({ success: false, error: { message: msg } });
+    }
+    next();
+  });
+}, uploadCandidateResumes);
 router.get('/resumes/:id/pdf', guestOrAuth, validateObjectIdParam('id'), getUploadedCandidatePdf);
 router.delete('/resumes/:id', guestOrAuth, validateObjectIdParam('id'), deleteUploadedCandidateResume);
 router.post('/screen', guestOrAuth, validate(candidateScreenSchema), screenUploadedCandidates);
