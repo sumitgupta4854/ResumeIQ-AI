@@ -64,4 +64,4 @@ def test_analyze_rejects_non_resume():
     )
     r = client.post("/analyze-resume", json={"text": invoice})
     assert r.status_code == 422
-    assert "does not appear to be a resume" in r.json()["detail"]
+    assert r.json()["detail"] == "This document does not appear to be a valid resume. Please upload your Resume/CV."
