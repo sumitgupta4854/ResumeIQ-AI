@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, Lock, Sparkles } from 'lucide-react';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useUsage } from '../context/UsageContext.jsx';
 import ResumeUploader from '../components/ResumeUploader.jsx';
 import GuestAuthModal from '../components/GuestAuthModal.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
@@ -11,26 +12,15 @@ const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
 
 export default function Upload() {
   const { user } = useAuth();
+  const { usage: globalUsage, refreshUsage, syncUsage } = useUsage();
+  const usage = globalUsage.ats;
   const { success, error } = useToast();
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState('');
   const [resumeId, setResumeId] = useState(null);
-  const [usage, setUsage] = useState({ authenticated: Boolean(user), freeLimit: 5, used: 0, remaining: 5 });
   const [showAuthModal, setShowAuthModal] = useState(false);
-
-  const fetchUsage = useCallback(async () => {
-    try {
-      const r = await api.get('/api/analysis/usage');
-      if (r.data?.data) setUsage(r.data.data);
-    } catch {
-      // Ignore initial usage fetch error
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUsage();
-  }, [fetchUsage, user]);
+  const analyzingRef = useRef(false);
 
   const onFile = async (file) => {
     const ok = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
@@ -48,24 +38,29 @@ export default function Upload() {
   };
 
   const analyze = async () => {
+    if (analyzingRef.current) return;
     if (!usage.authenticated && usage.remaining === 0) {
       setShowAuthModal(true);
       return;
     }
+    analyzingRef.current = true;
     setBusy(true);
     try {
       const r = await api.post(`/api/analysis/${resumeId}`);
-      if (r.data?.data?.usage) setUsage(r.data.data.usage);
+      if (r.data?.data?.usage) syncUsage('ats', r.data.data.usage);
       success(`Analysis complete: ${r.data.data.analysis.overallScore}/100`);
       nav(user ? `/app/report/${r.data.data.analysis._id}` : `/report/${r.data.data.analysis._id}`);
     } catch (e) {
       if (e?.response?.data?.error?.code === 'FREE_LIMIT_REACHED') {
-        setUsage((prev) => ({ ...prev, used: prev.freeLimit, remaining: 0 }));
+        syncUsage('ats', { used: usage.freeLimit, remaining: 0 });
         setShowAuthModal(true);
       } else {
         error(errMsg(e, 'Analysis failed. Is the AI service running?'));
       }
-    } finally { setBusy(false); }
+    } finally {
+      analyzingRef.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -106,7 +101,7 @@ export default function Upload() {
         <GuestAuthModal
           subtitle="You have used all 5 free resume analyses. Sign up or log in to continue analyzing your resume with unlimited access."
           onClose={() => setShowAuthModal(false)}
-          onAuthenticated={fetchUsage}
+          onAuthenticated={refreshUsage}
         />
       )}
     </div>

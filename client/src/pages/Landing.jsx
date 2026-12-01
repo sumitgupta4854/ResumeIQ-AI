@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Upload, Target, Wand2, ShieldCheck, BarChart3, FileCheck, Sparkles } from 'lucide-react';
 import ScoreGauge from '../components/ScoreGauge.jsx';
+import { useUsage } from '../context/UsageContext.jsx';
 
 const FEATURES = [
   { t: 'Upload & extract', d: 'PDF/DOCX parsing with clear errors for scanned or encrypted files.', icon: <Upload size={22} />, grad: 'var(--grad-primary)' },
@@ -19,6 +20,12 @@ const STEPS = [
 ];
 
 export default function Landing() {
+  const { usage } = useUsage();
+  const isAuth = usage.authenticated;
+  const atsRem = usage.ats?.remaining ?? 5;
+  const candRem = usage.candidates?.remaining ?? 5;
+  const limit = usage.freeLimit || 5;
+
   return (
     <div className="container">
       <section className="hero">
@@ -26,9 +33,13 @@ export default function Landing() {
         <h1>Resumes that get <span className="gradient-text">read</span>,<br />scores you can <span className="gradient-text">trust</span>.</h1>
         <p>ResumeIQ AI extracts your resume text, scores it with explainable checks, matches it to job descriptions, and helps you improve — no paid API needed.</p>
         <div className="hero-cta">
-          <Link className="btn btn-primary" to="/analyze-resume">Analyze my resume (5 Free)</Link>
-          <Link className="btn" to="/find-candidates">Find Candidates (5 Free)</Link>
-          <Link className="btn" to="/login">I have an account</Link>
+          <Link className="btn btn-primary" to={isAuth ? '/app/upload' : '/analyze-resume'}>
+            {isAuth ? 'Analyze my resume (Unlimited)' : `Analyze my resume (${atsRem}/${limit} Free)`}
+          </Link>
+          <Link className="btn" to={isAuth ? '/app/candidates' : '/find-candidates'}>
+            {isAuth ? 'Find Candidates (Unlimited)' : `Find Candidates (${candRem}/${limit} Free)`}
+          </Link>
+          {!isAuth && <Link className="btn" to="/login">I have an account</Link>}
         </div>
         <div className="hero-stats">
           {[['100', 'point scoring'], ['TF-IDF', 'skill matching'], ['6', 'score categories'], ['PDF · DOCX', 'formats supported']].map(([n, l]) => (

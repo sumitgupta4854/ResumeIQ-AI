@@ -1,5 +1,46 @@
 import { User } from '../models/User.js';
+import { GuestUsage } from '../models/GuestUsage.js';
 import { signToken } from '../middleware/auth.js';
+
+const FREE_LIMIT = 5;
+
+export async function getGlobalUsage(req, res, next) {
+  try {
+    if (!req.isGuest) {
+      return res.json({
+        success: true,
+        data: {
+          authenticated: true,
+          freeLimit: FREE_LIMIT,
+          ats: { authenticated: true, freeLimit: FREE_LIMIT, used: 0, remaining: null },
+          candidates: { authenticated: true, freeLimit: FREE_LIMIT, used: 0, remaining: null }
+        }
+      });
+    }
+    const record = await GuestUsage.findOne({ guestId: req.guestId }).lean();
+    const atsUsed = record?.atsAnalysesUsed || 0;
+    const candUsed = record?.analysesUsed || 0;
+    res.json({
+      success: true,
+      data: {
+        authenticated: false,
+        freeLimit: FREE_LIMIT,
+        ats: {
+          authenticated: false,
+          freeLimit: FREE_LIMIT,
+          used: atsUsed,
+          remaining: Math.max(0, FREE_LIMIT - atsUsed)
+        },
+        candidates: {
+          authenticated: false,
+          freeLimit: FREE_LIMIT,
+          used: candUsed,
+          remaining: Math.max(0, FREE_LIMIT - candUsed)
+        }
+      }
+    });
+  } catch (e) { next(e); }
+}
 
 export async function register(req, res, next) {
   try {

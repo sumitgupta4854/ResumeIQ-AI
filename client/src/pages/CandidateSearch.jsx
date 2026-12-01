@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useUsage } from '../context/UsageContext.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
 import ScreenedCandidateCard from '../components/ScreenedCandidateCard.jsx';
 import PdfPreviewModal from '../components/PdfPreviewModal.jsx';
@@ -34,10 +35,12 @@ const EDUCATION_OPTIONS = ['', "Bachelor's", "Master's", 'PhD', 'Diploma', 'High
 
 export default function CandidateSearch() {
   const { user } = useAuth();
+  const { usage: globalUsage, refreshUsage, syncUsage } = useUsage();
+  const usage = globalUsage.candidates;
   const { success, error } = useToast();
   const fileInputRef = useRef(null);
+  const screeningRef = useRef(false);
 
-  const [usage, setUsage] = useState({ authenticated: Boolean(user), freeLimit: 5, used: 0, remaining: 5 });
   const [resumes, setResumes] = useState([]);
   const [loadingResumes, setLoadingResumes] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -69,11 +72,10 @@ export default function CandidateSearch() {
   const fetchUsageAndResumes = useCallback(async () => {
     setLoadingResumes(true);
     try {
-      const [uRes, rRes] = await Promise.all([
-        api.get('/api/candidates/usage'),
-        api.get('/api/candidates/resumes')
+      const [rRes] = await Promise.all([
+        api.get('/api/candidates/resumes'),
+        refreshUsage()
       ]);
-      if (uRes.data?.data) setUsage(uRes.data.data);
       if (rRes.data?.data?.resumes) setResumes(rRes.data.data.resumes);
     } catch {
       // Keep page usable even if initial fetch fails
@@ -215,6 +217,7 @@ export default function CandidateSearch() {
 
   const runScreening = async (e) => {
     e?.preventDefault();
+    if (screeningRef.current) return;
     if (!readyResumes.length) {
       error('Please upload at least one valid PDF resume first.');
       return;
@@ -228,6 +231,7 @@ export default function CandidateSearch() {
       return;
     }
 
+    screeningRef.current = true;
     setScreening(true);
     setScreenErr('');
     try {
@@ -243,16 +247,17 @@ export default function CandidateSearch() {
       });
       const data = res.data.data;
       setResult(data);
-      if (data.usage) setUsage(data.usage);
+      if (data.usage) syncUsage('candidates', data.usage);
       success(`Screened ${data.totalAnalyzed} resumes and shortlisted top ${data.returnedCount}.`);
     } catch (err) {
       if (err?.response?.data?.error?.code === 'FREE_LIMIT_REACHED') {
-        setUsage((prev) => ({ ...prev, used: prev.freeLimit, remaining: 0 }));
+        syncUsage('candidates', { used: usage.freeLimit, remaining: 0 });
         setShowAuthModal(true);
       } else {
         setScreenErr(errMsg(err, 'Candidate screening failed. Is the AI service running?'));
       }
     } finally {
+      screeningRef.current = false;
       setScreening(false);
     }
   };

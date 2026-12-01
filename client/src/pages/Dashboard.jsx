@@ -4,6 +4,7 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, 
 import { FileText, ScanSearch, Target, Sparkles, Users, Upload } from 'lucide-react';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useUsage } from '../context/UsageContext.jsx';
 import ScoreGauge from '../components/ScoreGauge.jsx';
 import LoadingSkeleton from '../components/LoadingSkeleton.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
@@ -12,6 +13,7 @@ const BAR_COLORS = ['#7c3aed', '#ec4899', '#06b6d4', '#10b981', '#f59e0b', '#636
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { usage } = useUsage();
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
@@ -33,7 +35,12 @@ export default function Dashboard() {
   ];
   return (
     <div className="grid">
-      <h2 style={{ margin: 0 }}>Welcome back, {user?.name}</h2>
+      <div className="fc-header">
+        <h2 style={{ margin: 0 }}>Welcome back, {user?.name}</h2>
+        <span className="badge fc-usage-badge-pro">
+          <Sparkles size={14} /> {usage.authenticated ? 'Signed In · Unlimited Plan' : `${usage.ats?.remaining ?? 5}/${usage.freeLimit} Free`}
+        </span>
+      </div>
       <div className="grid grid-2">
         <div className="card dashboard-feature dashboard-feature-resume">
           <span className="dashboard-feature-label"><span className="dashboard-feature-icon"><FileText size={17} /></span> Resume Analysis</span>
