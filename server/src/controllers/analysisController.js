@@ -2,6 +2,7 @@ import { Resume } from '../models/Resume.js';
 import { Analysis } from '../models/Analysis.js';
 import { GuestUsage } from '../models/GuestUsage.js';
 import { aiFetch } from '../services/aiClient.js';
+import { validateResumeText } from '../utils/resumeValidator.js';
 
 const FREE_ATS_LIMIT = 5;
 
@@ -57,6 +58,10 @@ export async function analyzeResume(req, res, next) {
     if (!resume.extractedText || resume.extractedText.trim().length < 50) {
       return res.status(422).json({ success: false, error: { message: 'No retained text for this resume (retention disabled or empty). Re-upload with text retention enabled.' } });
     }
+    const validation = validateResumeText(resume.extractedText);
+    if (!validation.valid) {
+      return res.status(422).json({ success: false, error: { message: validation.reason } });
+    }
     const result = await aiFetch('/analyze-resume', { body: { text: resume.extractedText }, timeoutMs: 90000 });
     const doc = await Analysis.create({
       userId: req.user ? req.user._id : null,
@@ -100,5 +105,13 @@ export async function history(req, res, next) {
   try {
     const items = await Analysis.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate('resumeId', 'title originalFilename createdAt').lean();
     res.json({ success: true, data: { history: items } });
+  } catch (e) { next(e); }
+}
+
+export async function deleteAnalysis(req, res, next) {
+  try {
+    const deleted = await Analysis.findOneAndDelete({ _id: req.params.id, userId: req.user._id }).lean();
+    if (!deleted) return res.status(404).json({ success: false, error: { message: 'Analysis not found' } });
+    res.json({ success: true, data: { id: String(deleted._id) } });
   } catch (e) { next(e); }
 }

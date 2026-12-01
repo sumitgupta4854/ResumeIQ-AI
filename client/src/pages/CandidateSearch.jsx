@@ -392,7 +392,14 @@ export default function CandidateSearch() {
                     title={r.status === 'ready' ? 'Click to preview PDF' : r.errorMessage}
                   >
                     <FileText size={16} style={{ flex: '0 0 auto' }} />
-                    <span className="fc-resume-name">{r.filename}</span>
+                    <span className="fc-resume-name">
+                      {r.filename}
+                      {r.status === 'error' && r.errorMessage && (
+                        <span style={{ display: 'block', fontSize: 11.5, color: 'var(--red)', fontWeight: 500, whiteSpace: 'normal' }}>
+                          {r.errorMessage}
+                        </span>
+                      )}
+                    </span>
                   </button>
 
                   <span className="muted" style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>

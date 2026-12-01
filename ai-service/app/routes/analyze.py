@@ -4,6 +4,7 @@ from ..services.parser import extract_text
 from ..services.scoring import score_resume
 from ..services.matching import match_job, match_candidates
 from ..services.candidate_screening import screen_candidates
+from ..services.resume_validator import validate_resume_text
 from ..services.improve import improve
 from ..config import settings
 
@@ -20,6 +21,9 @@ def extract(req: ExtractRequest):
 
 @router.post("/analyze-resume")
 def analyze(req: AnalyzeRequest):
+    ok, reason = validate_resume_text(req.text[: settings.MAX_TEXT_CHARS])
+    if not ok:
+        raise HTTPException(status_code=422, detail=reason)
     try:
         return score_resume(req.text[: settings.MAX_TEXT_CHARS])
     except Exception as e:

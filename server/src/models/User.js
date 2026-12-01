@@ -11,6 +11,7 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['job_seeker', 'recruiter'], default: 'job_seeker' },
+  profilePhoto: { type: String, default: '' },
   shortlistedCandidates: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   preferences: { type: preferencesSchema, default: () => ({}) }
 }, { timestamps: true });
@@ -25,7 +26,7 @@ userSchema.statics.hashPassword = async function (plain) {
 };
 
 userSchema.methods.toSafeJSON = function () {
-  return { id: this._id, name: this.name, email: this.email, role: this.role, shortlistedCandidates: this.shortlistedCandidates, preferences: this.preferences, createdAt: this.createdAt, updatedAt: this.updatedAt };
+  return { id: this._id, name: this.name, email: this.email, role: this.role, profilePhoto: this.profilePhoto || '', shortlistedCandidates: this.shortlistedCandidates, preferences: this.preferences, createdAt: this.createdAt, updatedAt: this.updatedAt };
 };
 
 export const User = mongoose.model('User', userSchema);

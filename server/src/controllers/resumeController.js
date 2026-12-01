@@ -4,6 +4,7 @@ import { Analysis } from '../models/Analysis.js';
 import { JobMatch } from '../models/JobMatch.js';
 import { env } from '../config/env.js';
 import { aiFetch } from '../services/aiClient.js';
+import { validateResumeText } from '../utils/resumeValidator.js';
 
 function extOf(filename) {
   return path.extname(filename || '').toLowerCase().replace('.', '');
@@ -20,6 +21,10 @@ export async function uploadResume(req, res, next) {
     const text = (extracted?.text || '').slice(0, 100000);
     if (!text || text.trim().length < 50) {
       return res.status(422).json({ success: false, error: { message: 'Could not extract readable text. File may be scanned, encrypted, corrupt, or empty.' } });
+    }
+    const validation = validateResumeText(text);
+    if (!validation.valid) {
+      return res.status(422).json({ success: false, error: { message: validation.reason } });
     }
 
     const retain = req.user ? (req.user.preferences?.retainResumeText ?? env.retainText) : true;

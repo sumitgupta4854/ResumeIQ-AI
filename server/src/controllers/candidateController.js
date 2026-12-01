@@ -1,8 +1,10 @@
 import { User } from '../models/User.js';
 import { Resume } from '../models/Resume.js';
 import { CandidateResume } from '../models/CandidateResume.js';
+import { CandidateScreening } from '../models/CandidateScreening.js';
 import { GuestUsage } from '../models/GuestUsage.js';
 import { aiFetch } from '../services/aiClient.js';
+import { validateResumeText } from '../utils/resumeValidator.js';
 
 const FREE_GUEST_LIMIT = 5;
 
@@ -69,8 +71,9 @@ export async function uploadCandidateResumes(req, res, next) {
           timeoutMs: 30000
         });
         const text = (extracted?.text || '').trim();
-        if (text.length < 30) {
-          failed.push({ filename: file.originalname, error: 'Insufficient readable text in PDF.' });
+        const validation = validateResumeText(text);
+        if (!validation.valid) {
+          failed.push({ filename: file.originalname, error: validation.reason });
           continue;
         }
         const doc = await CandidateResume.create({
@@ -269,6 +272,19 @@ export async function screenUploadedCandidates(req, res, next) {
       };
     });
 
+    if (req.user) {
+      await CandidateScreening.create({
+        userId: req.user._id,
+        jobTitle,
+        requirements: ai.requirements || { job_title: jobTitle, skills: skillsList, required_experience: requiredExperience, education, preferred_location: preferredLocation, candidates_required: candidatesRequired },
+        uploadedFilenames: docs.map((d) => d.filename),
+        totalAnalyzed: ai.total_analyzed ?? docs.length,
+        returnedCount: ai.returned_count ?? candidates.length,
+        candidates,
+        method: ai.method || ''
+      });
+    }
+
     res.json({
       success: true,
       data: {
@@ -280,6 +296,31 @@ export async function screenUploadedCandidates(req, res, next) {
         usage
       }
     });
+  } catch (e) { next(e); }
+}
+
+export async function listScreeningHistory(req, res, next) {
+  try {
+    const items = await CandidateScreening.find({ userId: req.user._id })
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ success: true, data: { screenings: items } });
+  } catch (e) { next(e); }
+}
+
+export async function getScreeningHistoryItem(req, res, next) {
+  try {
+    const item = await CandidateScreening.findOne({ _id: req.params.id, userId: req.user._id }).lean();
+    if (!item) return res.status(404).json({ success: false, error: { message: 'Screening history not found' } });
+    res.json({ success: true, data: { screening: item } });
+  } catch (e) { next(e); }
+}
+
+export async function deleteScreeningHistoryItem(req, res, next) {
+  try {
+    const item = await CandidateScreening.findOneAndDelete({ _id: req.params.id, userId: req.user._id }).lean();
+    if (!item) return res.status(404).json({ success: false, error: { message: 'Screening history not found' } });
+    res.json({ success: true, data: { id: String(item._id) } });
   } catch (e) { next(e); }
 }
 

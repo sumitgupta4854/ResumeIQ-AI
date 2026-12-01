@@ -38,8 +38,9 @@ export async function logout(req, res) {
 
 export async function updateProfile(req, res, next) {
   try {
-    const { name, preferences } = req.body;
+    const { name, profilePhoto, preferences } = req.body;
     if (name) req.user.name = name;
+    if (profilePhoto !== undefined) req.user.profilePhoto = profilePhoto || '';
     if (preferences) req.user.preferences = { ...req.user.preferences.toObject(), ...preferences };
     await req.user.save();
     res.json({ success: true, data: { user: req.user.toSafeJSON() } });
@@ -63,9 +64,11 @@ export async function deleteAccount(req, res, next) {
     const { Resume } = await import('../models/Resume.js');
     const { Analysis } = await import('../models/Analysis.js');
     const { JobMatch } = await import('../models/JobMatch.js');
+    const { CandidateScreening } = await import('../models/CandidateScreening.js');
     await Resume.deleteMany({ userId: req.user._id });
     await Analysis.deleteMany({ userId: req.user._id });
     await JobMatch.deleteMany({ userId: req.user._id });
+    await CandidateScreening.deleteMany({ userId: req.user._id });
     await User.findByIdAndDelete(req.user._id);
     res.clearCookie('accessToken');
     res.json({ success: true, data: { message: 'Account and all data deleted' } });

@@ -23,7 +23,11 @@ export default function Sidebar() {
       ))}
       {user && (
         <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 10, padding: '14px 12px', borderRadius: 14, background: 'var(--card)', border: '1px solid var(--border)' }}>
-          <span style={{ width: 34, height: 34, borderRadius: 999, display: 'grid', placeItems: 'center', background: 'var(--grad-cool)', color: '#fff', fontWeight: 800, fontFamily: 'var(--font-display)', flex: '0 0 auto' }}>{initial}</span>
+          {user.profilePhoto ? (
+            <img src={user.profilePhoto} alt={user.name} className="profile-avatar-img" style={{ width: 34, height: 34 }} />
+          ) : (
+            <span style={{ width: 34, height: 34, borderRadius: 999, display: 'grid', placeItems: 'center', background: 'var(--grad-cool)', color: '#fff', fontWeight: 800, fontFamily: 'var(--font-display)', flex: '0 0 auto' }}>{initial}</span>
+          )}
           <span style={{ overflow: 'hidden' }}>
             <span style={{ display: 'block', fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</span>
             <span className="muted" style={{ fontSize: 12 }}>{user.email}</span>

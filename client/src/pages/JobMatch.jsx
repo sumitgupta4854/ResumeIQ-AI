@@ -1,49 +1,232 @@
-import { useEffect, useState } from 'react';
-import { Briefcase, Check, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Briefcase, Check, GraduationCap, ShieldCheck, Upload, X } from 'lucide-react';
 import api from '../services/api.js';
 import SkillBadge from '../components/SkillBadge.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
 
+const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
+
+function verdictStyle(verdict = '') {
+  if (verdict === 'Highly Eligible') return { background: 'var(--grad-lime)', color: '#fff' };
+  if (verdict === 'Eligible') return { background: 'var(--grad-primary)', color: '#fff' };
+  if (verdict === 'Partially Eligible') return { background: 'var(--grad-warm)', color: '#fff' };
+  return { background: 'linear-gradient(135deg,#ef4444,#b91c1c)', color: '#fff' };
+}
+
 export default function JobMatch() {
   const { success, error } = useToast();
+  const fileRef = useRef(null);
   const [resumes, setResumes] = useState([]);
   const [form, setForm] = useState({ resumeId: '', jobTitle: '', jobDescription: '' });
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get('/api/resumes').then((r) => { setResumes(r.data.data.resumes); if (r.data.data.resumes[0]) setForm((f) => ({ ...f, resumeId: r.data.data.resumes[0]._id })); }).catch(() => {}); }, []);
-  const submit = async (e) => {
-    e.preventDefault(); setBusy(true); setResult(null);
-    try { const r = await api.post('/api/jobs/match', form); setResult(r.data.data); success(`Match: ${r.data.data.match.matchScore}%`); }
-    catch (e) { error(errMsg(e, 'Match failed')); } finally { setBusy(false); }
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    api.get('/api/resumes').then((r) => {
+      const list = r.data?.data?.resumes || [];
+      setResumes(list);
+      if (list[0]) setForm((f) => ({ ...f, resumeId: list[0]._id }));
+    }).catch(() => {});
+  }, []);
+
+  const uploadPdf = async (file) => {
+    if (!file) return;
+    const ok = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+    if (!ok.includes(file.type) && !/\.pdf$|\.docx$/i.test(file.name)) {
+      return error('Only PDF and DOCX files are allowed.');
+    }
+    if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+      return error(`File too large (max ${MAX_FILE_SIZE_MB}MB).`);
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('resume', file);
+      const r = await api.post('/api/resumes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const created = r.data?.data?.resume;
+      if (created) {
+        setResumes((prev) => [created, ...prev]);
+        setForm((f) => ({ ...f, resumeId: created._id }));
+      }
+      success('Resume validated & uploaded!');
+    } catch (e) {
+      error(errMsg(e, 'Resume validation failed'));
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
   };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.resumeId) return error('Please select or upload a valid resume first.');
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await api.post('/api/jobs/match', form);
+      setResult(r.data.data);
+      success(`Match: ${r.data.data.match.matchScore}%`);
+    } catch (e) {
+      error(errMsg(e, 'Match failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const m = result?.match;
+  const raw = result?.raw;
+  const eligibility = m?.eligibilityScore ?? raw?.eligibility_score ?? m?.matchScore;
+  const verdict = m?.verdict || raw?.verdict || '';
+  const explanation = m?.scoreExplanation || raw?.score_explanation || '';
+  const expMatch = m?.experienceMatch || raw?.experience_match;
+  const eduMatch = m?.educationMatch || raw?.education_match;
+  const mandSat = m?.mandatorySatisfied || raw?.mandatory_satisfied || [];
+  const mandMiss = m?.mandatoryMissing || raw?.mandatory_missing || [];
+
   return (
     <div className="grid">
       <h2 style={{ margin: 0 }}>Job description matching</h2>
       <div className="card card-glow">
-        <p className="muted" style={{ marginTop: 0 }}>Explainable TF-IDF + skill overlap. Not a hiring probability. Suggestions encourage truthful tailoring only.</p>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Compares your resume strictly against the pasted job description — evaluating skills, experience, education, and mandatory vs preferred criteria.
+        </p>
         <form onSubmit={submit} className="grid">
-          <label>Resume<select className="select" value={form.resumeId} onChange={(e) => setForm({ ...form, resumeId: e.target.value })} required>{resumes.map((r) => <option key={r._id} value={r._id}>{r.title}</option>)}</select></label>
-          <label>Job title (optional)<input className="input" placeholder="e.g. Frontend Engineer" value={form.jobTitle} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} /></label>
-          <label>Job description<textarea className="textarea" placeholder="Paste job description (min 50 chars)…" required minLength={50} value={form.jobDescription} onChange={(e) => setForm({ ...form, jobDescription: e.target.value })} /></label>
-          <button className="btn btn-primary" disabled={busy}>{busy ? 'Matching…' : 'Compare'}</button>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label style={{ flex: '1 1 260px' }}>
+              Resume
+              <select
+                className="select"
+                value={form.resumeId}
+                onChange={(e) => setForm({ ...form, resumeId: e.target.value })}
+                required
+              >
+                {!resumes.length && <option value="">No resumes uploaded yet</option>}
+                {resumes.map((r) => <option key={r._id} value={r._id}>{r.title}</option>)}
+              </select>
+            </label>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              style={{ display: 'none' }}
+              onChange={(e) => uploadPdf(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+            >
+              <Upload size={15} /> {uploading ? 'Validating…' : 'Upload Resume PDF'}
+            </button>
+          </div>
+
+          <label>
+            Job title (optional)
+            <input
+              className="input"
+              placeholder="e.g. Frontend Engineer"
+              value={form.jobTitle}
+              onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
+            />
+          </label>
+          <label>
+            Job description
+            <textarea
+              className="textarea"
+              placeholder="Paste job description (min 50 chars)…"
+              required
+              minLength={50}
+              value={form.jobDescription}
+              onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
+            />
+          </label>
+          <button className="btn btn-primary" disabled={busy || uploading} style={{ justifySelf: 'start' }}>
+            {busy ? 'Matching…' : 'Compare'}
+          </button>
         </form>
       </div>
-      {result && (
-        <div className="card card-glow">
-          <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Briefcase size={20} /> Alignment: <span className="gradient-text">{result.match.matchScore}%</span></h3>
-          <div className="grid grid-2" style={{ marginTop: 16 }}>
+
+      {m && (
+        <div className="card card-glow grid" style={{ gap: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Briefcase size={20} /> Overall Match: <span className="gradient-text">{m.matchScore}%</span>
+              <span className="muted" style={{ fontSize: 15, fontWeight: 600 }}>· Eligibility: {eligibility}%</span>
+            </h3>
+            {verdict && <span className="match-pill" style={verdictStyle(verdict)}>{verdict}</span>}
+          </div>
+
+          {explanation && (
+            <div className="fc-reason-box">
+              <ShieldCheck size={16} style={{ flex: '0 0 auto', marginTop: 2 }} />
+              <span>{explanation}</span>
+            </div>
+          )}
+
+          {(expMatch || eduMatch) && (
+            <div className="grid grid-2">
+              {expMatch && (
+                <div className="card" style={{ background: 'var(--card-soft)' }}>
+                  <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Briefcase size={16} /> Experience Match
+                  </p>
+                  <p className="muted" style={{ margin: '4px 0' }}><strong>JD Required:</strong> {expMatch.required}</p>
+                  <p className="muted" style={{ margin: '4px 0' }}><strong>Your Resume:</strong> {expMatch.candidate}</p>
+                </div>
+              )}
+              {eduMatch && (
+                <div className="card" style={{ background: 'var(--card-soft)' }}>
+                  <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <GraduationCap size={16} /> Education Match
+                  </p>
+                  <p className="muted" style={{ margin: '4px 0' }}><strong>JD Required:</strong> {eduMatch.required}</p>
+                  <p className="muted" style={{ margin: '4px 0' }}><strong>Your Resume:</strong> {eduMatch.candidate}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {(mandSat.length > 0 || mandMiss.length > 0) && (
+            <div className="grid grid-2">
+              <div className="card" style={{ borderLeft: '4px solid var(--green)', background: 'var(--card-soft)' }}>
+                <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--green)' }}>
+                  <Check size={18} /> Mandatory Requirements Satisfied ({mandSat.length})
+                </p>
+                <div>{mandSat.length ? mandSat.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
+              </div>
+              <div className="card" style={{ borderLeft: '4px solid var(--red)', background: 'var(--card-soft)' }}>
+                <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--red)' }}>
+                  <X size={18} /> Mandatory Requirements Missing ({mandMiss.length})
+                </p>
+                <div>{mandMiss.length ? mandMiss.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-2">
             <div className="card" style={{ borderLeft: '4px solid var(--green)', background: 'var(--card-soft)' }}>
-              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--green)' }}><Check size={18} /> Matched skills</p>
-              <div>{result.match.matchedSkills.length ? result.match.matchedSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
+              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--green)' }}>
+                <Check size={18} /> Matched skills
+              </p>
+              <div>{m.matchedSkills.length ? m.matchedSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
             </div>
             <div className="card" style={{ borderLeft: '4px solid var(--amber)', background: 'var(--card-soft)' }}>
-              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--amber)' }}><X size={18} /> Missing skills (prioritized)</p>
-              <div>{result.match.missingSkills.length ? result.match.missingSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
+              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--amber)' }}>
+                <X size={18} /> Missing skills (prioritized)
+              </p>
+              <div>{m.missingSkills.length ? m.missingSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
             </div>
           </div>
-          <p><strong>Missing keywords:</strong> <span className="muted">{result.match.missingKeywords.join(', ') || '—'}</span></p>
-          <h4>Suggested changes</h4>
-          <ol style={{ paddingLeft: 18, lineHeight: 1.9 }}>{result.match.recommendations.map((r, i) => <li key={i}>{r}</li>)}</ol>
+
+          <p style={{ margin: 0 }}><strong>Missing keywords:</strong> <span className="muted">{m.missingKeywords.join(', ') || '—'}</span></p>
+          <div>
+            <h4 style={{ marginTop: 0 }}>Suggested improvements</h4>
+            <ol style={{ paddingLeft: 18, lineHeight: 1.9, marginBottom: 0 }}>
+              {m.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+            </ol>
+          </div>
         </div>
       )}
     </div>

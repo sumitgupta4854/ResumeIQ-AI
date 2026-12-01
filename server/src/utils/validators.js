@@ -14,6 +14,7 @@ export const loginSchema = Joi.object({
 
 export const updateProfileSchema = Joi.object({
   name: Joi.string().min(2).max(80).optional(),
+  profilePhoto: Joi.string().max(700000).allow('', null).optional(),
   preferences: Joi.object({
     theme: Joi.string().valid('light', 'dark', 'system').optional(),
     retainResumeText: Joi.boolean().optional()

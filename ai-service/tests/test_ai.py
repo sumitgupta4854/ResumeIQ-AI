@@ -56,3 +56,12 @@ def test_screen_candidates():
     assert data["candidates"][0]["rank"] == 1
     assert "Python" in data["candidates"][0]["matched_skills"]
     assert data["candidates"][0]["contact"]["email"] == "alice@example.com"
+
+def test_analyze_rejects_non_resume():
+    invoice = (
+        "TAX INVOICE\nInvoice No: INV-2026-001\nBill To: Acme Corp\n"
+        "Qty 2 | Unit Price: $500 | Subtotal: $1000 | Grand Total: $1180 | Amount Due: $1180"
+    )
+    r = client.post("/analyze-resume", json={"text": invoice})
+    assert r.status_code == 422
+    assert "does not appear to be a resume" in r.json()["detail"]

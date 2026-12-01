@@ -73,7 +73,7 @@ export default function Landing() {
       <footer className="footer">
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
           <span className="brand"><span className="brand-text">ResumeIQ AI</span></span>
-          <span>© 2026 ResumeIQ AI</span>
+          <span>© 2026 ResumeIQ AI---𝐬𝐚𝐢𝐧𝐰𝐢𝐧𝐢𝐚𝐧𝟒𝟖𝟓𝟒</span>
           <span><Link to="/login">Login</Link> · <Link to="/register">Register</Link></span>
         </div>
       </footer>

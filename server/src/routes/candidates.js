@@ -9,7 +9,10 @@ import {
   uploadCandidateResumes,
   getUploadedCandidatePdf,
   deleteUploadedCandidateResume,
-  screenUploadedCandidates
+  screenUploadedCandidates,
+  listScreeningHistory,
+  getScreeningHistoryItem,
+  deleteScreeningHistoryItem
 } from '../controllers/candidateController.js';
 import { authRequired } from '../middleware/auth.js';
 import { guestOrAuth } from '../middleware/guestOrAuth.js';
@@ -27,8 +30,11 @@ router.get('/resumes/:id/pdf', guestOrAuth, validateObjectIdParam('id'), getUplo
 router.delete('/resumes/:id', guestOrAuth, validateObjectIdParam('id'), deleteUploadedCandidateResume);
 router.post('/screen', guestOrAuth, validate(candidateScreenSchema), screenUploadedCandidates);
 
-// Legacy authenticated candidate pool endpoints
+// Legacy authenticated candidate pool & screening history endpoints
 router.use(authRequired);
+router.get('/history', listScreeningHistory);
+router.get('/history/:id', validateObjectIdParam('id'), getScreeningHistoryItem);
+router.delete('/history/:id', validateObjectIdParam('id'), deleteScreeningHistoryItem);
 router.post('/search', validate(candidateSearchSchema), searchCandidates);
 router.get('/shortlisted', listShortlisted);
 router.get('/:userId/resume', validateObjectIdParam('userId'), getCandidateResume);
