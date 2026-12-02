@@ -1,66 +1,93 @@
-# ResumeIQ AI — Next-Generation AI Resume Analyzer
+# ResumeIQ AI — AI Resume Analyzer, Job Matcher & Candidate Screening Platform
 
-Monorepo: `client/` (React+Vite JS), `server/` (Express+MongoDB), `ai-service/` (FastAPI rule-based AI).
+Monorepo: `client/` (React + Vite), `server/` (Node.js + Express + MongoDB), `ai-service/` (FastAPI + PyMuPDF + scikit-learn).
+
+## Key Features
+- **Resume ATS Checker:** Upload PDF/DOCX resumes for ATS readability checks, category scoring, skills extraction, strengths/weaknesses, and actionable recommendations.
+- **Find Candidates (Recruiter Multi-PDF Screening):** Drag-and-drop batch PDF uploads, preview/download original PDFs, enter structured hiring requirements (`jobTitle`, `requiredSkills`, `requiredExperience`, `education`, `preferredLocation`, `candidatesRequired`), and shortlist the top matching candidates with AI selection reasons.
+- **Job Match & Eligibility Checker:** Compare a saved or newly uploaded resume strictly against a pasted job description — outputs Overall Match %, Eligibility %, Verdict (`Highly Eligible` / `Eligible` / `Partially Eligible` / `Not Eligible`), mandatory/preferred requirements, experience/education match, and improvements.
+- **Smart Resume PDF Validation:** Automatically validates extracted text on the backend (Node.js + FastAPI) across all upload/analysis flows to accept genuine resumes (including fresher resumes without experience) and reject books, invoices, certificates, notes, empty, corrupted, or password-protected PDFs.
+- **Guest Access (5 Free Analyses per Section):** Independent backend-tracked guest credits (`5` free ATS analyses + `5` free Find Candidate screenings) persisted in MongoDB via signed `X-Guest-Token` / HTTP-only cookie and synchronized globally across all pages; prompts login/signup after the free limit.
+- **Complete History & Top-Left Profile:** Saves ATS analyses, Job Matches, and Find Candidate screenings per user in MongoDB with clickable full report views and individual deletion; includes a top-left profile dropdown with avatar upload/change/removal, profile editing, and logout.
+- **Responsive UI:** Refined desktop SaaS layout and mobile/tablet responsive views (`320px` to desktop) with light/dark theme support.
 
 ## Prerequisites
 - Node.js 18+, Python 3.11+, MongoDB (local or Atlas)
 
-## 1) MongoDB setup
-**Local:** install MongoDB Community, start `mongod`, use `MONGODB_URI=mongodb://127.0.0.1:27017/ai_resume_analyzer`.
-**Atlas:** create free cluster → Database Access user → Network Access allow IP → Connect → copy string like `mongodb+srv://USER:PASS@cluster0.xxx.mongodb.net/ai_resume_analyzer` → paste into `server/.env` as `MONGODB_URI`. Never commit `.env`. See `server/.env.example`.
+## Local Setup
 
-## 2) AI service
+### 1) MongoDB setup
+- **Local:** install MongoDB Community, start `mongod`, and use `MONGODB_URI=mongodb://127.0.0.1:27017/ai_resume_analyzer`.
+- **Atlas:** create a cluster → Database Access user → Network Access allow IP → copy connection string into `server/.env` as `MONGODB_URI` (see `server/.env.example`). Never commit `.env`.
+
+### 2) AI Service (Port `8001`)
 ```bash
 cd ai-service
 pip install -r requirements.txt
-copy .env.example .env   # windows | cp .env.example .env
+copy .env.example .env   # Windows | cp .env.example .env
 python -m uvicorn app.main:app --port 8001
 # health: http://localhost:8001/health
 ```
-No virtual environment required — the service runs on your normal system Python.
+No virtual environment required — runs directly on system Python.
+
+### 3) Backend Server (Port `5000`)
+```bash
+cd server
+npm install
+copy .env.example .env   # Windows | cp .env.example .env
+npm run dev
+# health: http://localhost:5000/api/health
+```
+
+### 4) Frontend Client (Port `5173`)
+```bash
+cd client
+npm install
+npm run dev
+# app: http://localhost:5173
+```
+For local development, keep `VITE_API_URL` unset or pointed to `http://localhost:5000` in `client/.env`.
 
 ## Deployment Tips
 
-### 1) Backend (Node.js) - Vercel
+### 1) Backend (Node.js) — Vercel
 - **Root Directory:** `server`
 - **Build Command:** `npm install`
-- **Output Directory:** `dist` (if applicable) or leave empty for Express.
-- **Environment Variables:** `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, `PYTHON_AI_URL`.
+- **Environment Variables:** `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, `PYTHON_AI_URL`, `NODE_ENV=production`
 
-### 2) AI Service (Python) - Render / Railway
+### 2) AI Service (Python) — Render / Railway
 - **Root Directory:** `ai-service`
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- **Environment Variables:** `LLM_API_KEY` (if using one), `PORT`.
+- **Environment Variables:** `PORT` (and optional `LLM_API_KEY`)
 
-### 3) Client (React) - Vercel / Netlify
+### 3) Client (React) — Vercel / Netlify
 - **Root Directory:** `client`
 - **Build Command:** `npm run build`
 - **Output Directory:** `dist`
-- **Environment Variables:** `VITE_API_URL` (points to your deployed Backend).
+- **Environment Variables:** `VITE_API_URL` (deployed backend URL)
 
-
-## API docs (selected)
-Auth: POST /api/auth/register {name,email,password}, POST /api/auth/login, GET /api/auth/me (Bearer).
-Resumes: POST /api/resumes/upload (multipart `resume`), GET /api/resumes, GET/DELETE /api/resumes/:id.
-Analysis: POST /api/analysis/:resumeId, GET /api/analysis/:id, GET /api/analysis/history.
-Jobs: POST /api/jobs/match {resumeId,jobTitle,jobDescription}, GET /api/jobs/matches.
-Improve: POST /api/improve/summary|bullet|resume. Dashboard: GET /api/dashboard/stats. Health: GET /api/health.
+## API Overview (Selected)
+- **Auth & Usage:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `PATCH /api/auth/me`, `GET /api/auth/usage`
+- **Resumes & ATS:** `POST /api/resumes/upload`, `GET /api/resumes`, `DELETE /api/resumes/:id`, `GET /api/analysis/usage`, `POST /api/analysis/:resumeId`, `GET /api/analysis/:id`, `DELETE /api/analysis/:id`, `GET /api/analysis/history`
+- **Find Candidates:** `GET /api/candidates/usage`, `POST /api/candidates/upload`, `GET /api/candidates/resumes`, `GET /api/candidates/resumes/:id/pdf`, `DELETE /api/candidates/resumes/:id`, `POST /api/candidates/screen`, `GET /api/candidates/history`, `DELETE /api/candidates/history/:id`
+- **Job Match & Improve:** `POST /api/jobs/match`, `GET /api/jobs/matches`, `GET /api/jobs/matches/:id`, `DELETE /api/jobs/matches/:id`, `POST /api/improve/summary|bullet|resume`
+- **Dashboard & Health:** `GET /api/dashboard/stats`, `GET /api/health`, `GET /ready`
 
 ## Testing
 ```bash
 # ai-service
-pytest -q
-# server (requires MONGO for integration; unit validation runs offline)
-npm test
+cd ai-service && python -m pytest -v
+
+# server (validator & resumeValidator unit tests)
+cd server && node --test tests/validators.test.js
+
+# client production build check
+cd client && npm run build
 ```
-Postman: register → copy token → Authorization: Bearer TOKEN → upload file → analyze → match.
 
 ## Troubleshooting
-- Mongo fail: check MONGODB_URI, IP allowlist, `mongod` running; server logs exact error.
-- AI 503: start uvicorn on 8001, set PYTHON_AI_URL.
-- 422 empty text: scanned PDF — use text-based export.
-- CORS: FRONTEND_URL must match Vite URL.
-
-## Production
-Set NODE_ENV=production, strong JWT_SECRET, Atlas URI, restrict CORS, run behind HTTPS, `npm run build` for client, `uvicorn app.main:app --host 0.0.0.0`.
+- **MongoDB connection failure:** Check `MONGODB_URI`, Atlas IP allowlist, or `mongod` status; `/ready` reports exact readiness.
+- **AI 503:** Ensure `uvicorn app.main:app --port 8001` is running and `PYTHON_AI_URL` matches.
+- **422 validation error:** Rejected non-resume PDFs (books, invoices, certificates, notes) or scanned/empty/encrypted PDFs.
+- **CORS:** Ensure `FRONTEND_URL` includes your client origin (Vercel domains are also allowed dynamically).
