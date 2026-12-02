@@ -9,7 +9,7 @@ import ScoreGauge from '../components/ScoreGauge.jsx';
 import LoadingSkeleton from '../components/LoadingSkeleton.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
 
-const BAR_COLORS = ['#7c3aed', '#ec4899', '#06b6d4', '#10b981', '#f59e0b', '#6366f1'];
+const BAR_COLORS = ['#2563eb', '#0284c7', '#059669', '#0891b2', '#d97706', '#334155'];
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -66,7 +66,7 @@ export default function Dashboard() {
       </div>
       <div className="grid grid-2">
         <div className="card card-glow"><h3 style={{ marginTop: 0 }}>Latest score</h3>{data.latestScore == null ? <p className="muted">No analyses yet. <Link to="/app/upload">Upload a resume</Link>.</p> : <ScoreGauge score={data.latestScore} />}</div>
-        <div className="card card-glow"><h3 style={{ marginTop: 0 }}>Score trend</h3>{trend.length ? <ResponsiveContainer width="100%" height={220}><LineChart data={trend}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="date" stroke="var(--muted)" /><YAxis domain={[0, 100]} stroke="var(--muted)" /><Tooltip contentStyle={{ borderRadius: 14, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)' }} /><Line type="monotone" dataKey="score" stroke="#ec4899" strokeWidth={4} dot={{ r: 4, fill: '#7c3aed' }} activeDot={{ r: 7 }} /></LineChart></ResponsiveContainer> : <p className="muted">Analyze 2+ resumes to see progress.</p>}</div>
+        <div className="card card-glow"><h3 style={{ marginTop: 0 }}>Score trend</h3>{trend.length ? <ResponsiveContainer width="100%" height={220}><LineChart data={trend}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="date" stroke="var(--muted)" /><YAxis domain={[0, 100]} stroke="var(--muted)" /><Tooltip contentStyle={{ borderRadius: 14, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)' }} /><Line type="monotone" dataKey="score" stroke="#2563eb" strokeWidth={3} dot={{ r: 4, fill: '#1d4ed8' }} activeDot={{ r: 6 }} /></LineChart></ResponsiveContainer> : <p className="muted">Analyze 2+ resumes to see progress.</p>}</div>
       </div>
       <div className="grid grid-2">
         <div className="card card-glow"><h3 style={{ marginTop: 0 }}>Latest category breakdown</h3>{cats.length ? <ResponsiveContainer width="100%" height={240}><BarChart data={cats}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" interval={0} angle={-20} height={60} fontSize={11} stroke="var(--muted)" /><YAxis domain={[0, 100]} stroke="var(--muted)" /><Tooltip contentStyle={{ borderRadius: 14, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)' }} /><Bar dataKey="score" radius={[8, 8, 0, 0]}>{cats.map((_, i) => <Cell key={i} fill={BAR_COLORS[i % BAR_COLORS.length]} />)}</Bar></BarChart></ResponsiveContainer> : <p className="muted">No data yet.</p>}</div>

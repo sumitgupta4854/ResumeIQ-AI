@@ -1,6 +1,6 @@
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
-const COLORS = ['#7c3aed', '#ec4899', '#06b6d4', '#10b981', '#f59e0b', '#6366f1'];
+const COLORS = ['#2563eb', '#0284c7', '#059669', '#0891b2', '#d97706', '#334155'];
 
 export default function SkillCategoryChart({ byCategory = {} }) {
   const data = Object.entries(byCategory).map(([name, skills]) => ({ name, count: (skills || []).length }));

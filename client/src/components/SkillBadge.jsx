@@ -1,10 +1,10 @@
 const PALETTE = [
-  ['#7c3aed', '#f5f3ff'],
-  ['#ec4899', '#fdf2f8'],
-  ['#06b6d4', '#ecfeff'],
-  ['#10b981', '#ecfdf5'],
-  ['#f59e0b', '#fffbeb'],
-  ['#6366f1', '#eef2ff']
+  ['#1d4ed8', '#eff6ff'],
+  ['#0369a1', '#f0f9ff'],
+  ['#0f766e', '#f0fdfa'],
+  ['#047857', '#ecfdf5'],
+  ['#b45309', '#fffbeb'],
+  ['#334155', '#f1f5f9']
 ];
 
 function pick(skill = '') {
