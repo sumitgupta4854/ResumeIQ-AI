@@ -6,7 +6,8 @@ deterministic and explainable.
 """
 import re
 
-from .skills import find_skills
+from .skills import canonicalize_skill, find_skills
+from .scoring_engine import extract_work_experience, parse_resume_sections
 
 # ---------------------------------------------------------------------------
 # Reference data (static, curated — no random or dummy candidate data is used)
@@ -102,10 +103,9 @@ def _is_standalone(skill: str, low_text: str) -> bool:
 
 
 def _filter_taxonomy(text: str):
-    """Return (flat_skills, by_category) from the shared taxonomy with token boundaries applied."""
+    """Return (flat_skills, by_category) from the boundary-aware shared taxonomy."""
     flat, by_cat = find_skills(text)
-    low = " " + (text or "").lower().replace("\n", " ") + " "
-    kept = [s for s in flat if _is_standalone(s, low) and s.lower() not in _PLACE_SET]
+    kept = [s for s in flat if s.lower() not in _PLACE_SET]
     allowed = set(kept)
     filtered_cat = {cat: [s for s in items if s in allowed] for cat, items in by_cat.items()}
     filtered_cat = {cat: items for cat, items in filtered_cat.items() if items}
@@ -304,30 +304,8 @@ def analyze_requirements(text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def estimate_experience_years(text: str):
-    t = text or ""
-    explicit = [int(x) for x in re.findall(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:experience|exp|work)", t, re.I)]
-    if explicit:
-        return max(explicit)
-    spans = []
-    for start, end in re.findall(
-        r"\b(19\d{2}|20\d{2})\b\s*(?:-|–|—|to|until)\s*\b(19\d{2}|20\d{2}|present|current|now)\b", t, re.I
-    ):
-        try:
-            ay = int(start)
-        except ValueError:
-            continue
-        if end.lower() in ("present", "current", "now"):
-            by = 2026
-        else:
-            try:
-                by = int(end)
-            except ValueError:
-                by = ay
-        if 0 <= by - ay <= 45:
-            spans.append((ay, by))
-    if spans:
-        return max(0, min(45, max(e for _, e in spans) - min(s for s, _ in spans)))
-    return None
+    _, bodies = parse_resume_sections(text)
+    return extract_work_experience(text, bodies)["years"]
 
 
 def extract_profile(text: str) -> dict:

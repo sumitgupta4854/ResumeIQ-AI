@@ -182,6 +182,20 @@ export default function JobMatch() {
             </div>
           )}
 
+          {raw?.breakdown && (
+            <div className="score-bars">
+              {Object.entries(raw.breakdown)
+                .filter(([, val]) => val != null)
+                .map(([key, val]) => (
+                  <div className="row" key={key}>
+                    <span className="muted" style={{ textTransform: 'capitalize' }}>{key.replace(/_/g, ' ')}</span>
+                    <span className="mini-progress"><div style={{ width: `${val}%` }} /></span>
+                    <span style={{ textAlign: 'right', fontWeight: 700 }}>{val}%</span>
+                  </div>
+                ))}
+            </div>
+          )}
+
           {(expMatch || eduMatch) && (
             <div className="grid grid-2">
               {expMatch && (

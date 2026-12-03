@@ -26,7 +26,7 @@ export default function ScoreGauge({ score = 0, size = 150 }) {
       </svg>
       <div>
         <div className="gauge-score">Overall score</div>
-        <div className="muted">out of 100 · explainable rules</div>
+        <div className="muted">out of 100 · diagnostic estimate only</div>
       </div>
     </div>
   );
