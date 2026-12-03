@@ -7,6 +7,7 @@ import {
   Filter,
   Loader2,
   Lock,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -21,8 +22,10 @@ import { useToast, errMsg } from '../context/ToastContext.jsx';
 import ScreenedCandidateCard from '../components/ScreenedCandidateCard.jsx';
 import PdfPreviewModal from '../components/PdfPreviewModal.jsx';
 import GuestAuthModal from '../components/GuestAuthModal.jsx';
+import UploadProgressBar from '../components/UploadProgressBar.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
 import LoadingSkeleton from '../components/LoadingSkeleton.jsx';
+import { uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
 
 function formatBytes(bytes) {
   if (!bytes && bytes !== 0) return '';
@@ -32,6 +35,7 @@ function formatBytes(bytes) {
 }
 
 const EDUCATION_OPTIONS = ['', "Bachelor's", "Master's", 'PhD', 'Diploma', 'High School'];
+const INITIAL_UPLOAD = { status: 'idle', percent: 0, etaText: '', filename: '', error: '', labelOverride: '' };
 
 export default function CandidateSearch() {
   const { user } = useAuth();
@@ -44,7 +48,8 @@ export default function CandidateSearch() {
   const [resumes, setResumes] = useState([]);
   const [loadingResumes, setLoadingResumes] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState('');
+  const [uploadState, setUploadState] = useState(INITIAL_UPLOAD);
+  const [lastBatch, setLastBatch] = useState([]);
   const [dragActive, setDragActive] = useState(false);
 
   const [form, setForm] = useState({
@@ -104,22 +109,57 @@ export default function CandidateSearch() {
     }
     if (!validPdfs.length) return;
 
+    setLastBatch(validPdfs);
     setUploading(true);
     const chunkSize = import.meta.env.PROD ? 1 : 10;
+    const totalBatchBytes = validPdfs.reduce((sum, f) => sum + (f.size || 0), 0);
+    const batchStartTime = Date.now();
+    let completedBatchBytes = 0;
     let totalUploaded = 0;
     const failedItems = [];
 
     try {
       for (let i = 0; i < validPdfs.length; i += chunkSize) {
         const chunk = validPdfs.slice(i, i + chunkSize);
-        setUploadProgress(`Uploading & parsing ${Math.min(i + chunk.length, validPdfs.length)} of ${validPdfs.length} PDF(s)…`);
+        const chunkBytes = chunk.reduce((sum, f) => sum + (f.size || 0), 0);
+        const batchLabel = validPdfs.length > 1
+          ? `Uploading (${Math.min(i + chunk.length, validPdfs.length)}/${validPdfs.length})`
+          : '';
+        const chunkLabel = chunk.length === 1 ? chunk[0].name : `${chunk.length} PDF files`;
 
         const fd = new FormData();
         chunk.forEach((f) => fd.append('resumes', f));
 
         try {
-          const res = await api.post('/api/candidates/upload', fd, {
-            headers: { 'Content-Type': 'multipart/form-data' }
+          const res = await uploadFormDataWithProgress({
+            url: '/api/candidates/upload',
+            formData: fd,
+            filename: chunkLabel,
+            onStateChange: (st) => {
+              if (validPdfs.length === 1) {
+                setUploadState({ ...st, labelOverride: '' });
+                return;
+              }
+              const chunkLoaded = st.status === 'uploading'
+                ? Math.round((st.percent / 100) * chunkBytes)
+                : chunkBytes;
+              const overallLoaded = completedBatchBytes + chunkLoaded;
+              const overallPct = totalBatchBytes > 0
+                ? Math.min(100, Math.round((overallLoaded * 100) / totalBatchBytes))
+                : st.percent;
+              const elapsedSec = (Date.now() - batchStartTime) / 1000;
+              let etaText = '';
+              if (st.status === 'uploading' && elapsedSec >= 0.3 && overallLoaded > 0 && overallLoaded < totalBatchBytes) {
+                const remSec = Math.ceil((totalBatchBytes - overallLoaded) / (overallLoaded / elapsedSec));
+                etaText = remSec < 60 ? `~${remSec}s left` : `~${Math.floor(remSec / 60)}m ${remSec % 60}s left`;
+              }
+              setUploadState({
+                ...st,
+                percent: overallPct,
+                etaText,
+                labelOverride: st.status === 'uploading' ? batchLabel : ''
+              });
+            }
           });
           const uploaded = res.data?.data?.uploaded || [];
           const failed = res.data?.data?.failed || [];
@@ -128,12 +168,14 @@ export default function CandidateSearch() {
             setResumes((prev) => [...uploaded, ...prev]);
           }
           failed.forEach((item) => {
+            const matchFile = chunk.find((f) => f.name === item.filename) || null;
             failedItems.push({
               id: `err-${Date.now()}-${item.filename}`,
               filename: item.filename,
-              sizeBytes: 0,
+              sizeBytes: matchFile?.size || 0,
               status: 'error',
-              errorMessage: item.error
+              errorMessage: item.error,
+              rawFile: matchFile
             });
           });
         } catch (err) {
@@ -144,9 +186,12 @@ export default function CandidateSearch() {
               filename: f.name,
               sizeBytes: f.size,
               status: 'error',
-              errorMessage: msg
+              errorMessage: msg,
+              rawFile: f
             });
           });
+        } finally {
+          completedBatchBytes += chunkBytes;
         }
       }
 
@@ -154,25 +199,34 @@ export default function CandidateSearch() {
         setResumes((prev) => [...failedItems, ...prev]);
       }
       if (totalUploaded > 0) {
+        setUploadState({ status: 'completed', percent: 100, etaText: '', filename: `${totalUploaded} PDF${totalUploaded > 1 ? 's' : ''} ready`, error: '', labelOverride: '' });
         success(`Uploaded ${totalUploaded} PDF resume${totalUploaded > 1 ? 's' : ''}.`);
       } else if (failedItems.length) {
+        setUploadState({ status: 'error', percent: 0, etaText: '', filename: failedItems[0].filename, error: failedItems[0].errorMessage, labelOverride: '' });
         error(failedItems[0].errorMessage || 'Could not process uploaded PDFs.');
       }
     } finally {
       setUploading(false);
-      setUploadProgress('');
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const retryFailedItem = (item) => {
+    if (!item?.rawFile || uploading) return;
+    setResumes((prev) => prev.filter((r) => r.id !== item.id));
+    handleFiles([item.rawFile]);
   };
 
   const removeResume = async (item) => {
     if (item.status === 'error') {
       setResumes((prev) => prev.filter((r) => r.id !== item.id));
+      if (!uploading) setUploadState(INITIAL_UPLOAD);
       return;
     }
     try {
       await api.delete(`/api/candidates/resumes/${item.id}`);
       setResumes((prev) => prev.filter((r) => r.id !== item.id));
+      if (!uploading) setUploadState(INITIAL_UPLOAD);
       success(`Removed ${item.filename}`);
     } catch (err) {
       error(errMsg(err, 'Could not remove resume'));
@@ -360,18 +414,14 @@ export default function CandidateSearch() {
               style={{ display: 'none' }}
               onChange={(e) => handleFiles(e.target.files)}
             />
-            {uploading ? (
-              <>
-                <Loader2 size={32} className="fc-spin" />
-                <strong>{uploadProgress || 'Uploading PDFs…'}</strong>
-                <span className="muted" style={{ fontSize: 13 }}>Extracting text & storing original PDFs…</span>
-              </>
-            ) : (
-              <>
-                <UploadCloud size={34} />
-                <strong>Drop PDF resumes here or click to browse</strong>
-                <span className="muted" style={{ fontSize: 13 }}>Supports batch upload (up to 50 PDFs, max 10 MB each)</span>
-              </>
+            <UploadCloud size={32} />
+            <strong>Drop PDF resumes here or click to browse</strong>
+            <span className="muted" style={{ fontSize: 13 }}>Supports batch upload (up to 50 PDFs, max 10 MB each)</span>
+            {uploadState.status !== 'idle' && (
+              <UploadProgressBar
+                status={uploadState.status}
+                percent={uploadState.percent}
+              />
             )}
           </div>
 
@@ -418,6 +468,18 @@ export default function CandidateSearch() {
                   )}
 
                   <div className="fc-resume-actions">
+                    {r.status === 'error' && r.rawFile && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '6px 8px', color: 'var(--indigo)' }}
+                        title="Retry upload"
+                        disabled={uploading}
+                        onClick={() => retryFailedItem(r)}
+                      >
+                        <RotateCcw size={15} />
+                      </button>
+                    )}
                     {r.status === 'ready' && (
                       <>
                         <button

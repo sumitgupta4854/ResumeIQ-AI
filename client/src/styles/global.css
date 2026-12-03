@@ -799,3 +799,45 @@ main.section > .grid { animation: fc-fade-up .2s ease-out; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ---------------- Upload Progress Indicator ---------------- */
+.upload-circle-indicator {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dropzone .upload-circle-indicator,
+.fc-dropzone .upload-circle-indicator {
+  margin: 12px auto 0;
+}
+.upload-circle-svg {
+  transform: rotate(-90deg);
+  display: block;
+}
+.upload-circle-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--border) 90%, transparent);
+}
+.upload-circle-fill {
+  fill: none;
+  stroke: #22c55e;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.18s linear;
+}
+.upload-circle-pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Briefcase, Check, GraduationCap, ShieldCheck, Upload, X } from 'lucide-react';
+import { Briefcase, Check, GraduationCap, Loader2, ShieldCheck, Upload, X } from 'lucide-react';
 import api from '../services/api.js';
 import SkillBadge from '../components/SkillBadge.jsx';
+import UploadProgressBar from '../components/UploadProgressBar.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
+import { uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
 
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
+const INITIAL_UPLOAD = { status: 'idle', percent: 0, etaText: '', filename: '', error: '' };
 
 function verdictStyle(verdict = '') {
   if (verdict === 'Highly Eligible') return { background: 'var(--grad-lime)', color: '#fff' };
@@ -20,7 +23,10 @@ export default function JobMatch() {
   const [form, setForm] = useState({ resumeId: '', jobTitle: '', jobDescription: '' });
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadState, setUploadState] = useState(INITIAL_UPLOAD);
+  const [lastFile, setLastFile] = useState(null);
+
+  const isUploading = ['uploading', 'processing', 'validating'].includes(uploadState.status);
 
   useEffect(() => {
     api.get('/api/resumes').then((r) => {
@@ -39,11 +45,16 @@ export default function JobMatch() {
     if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
       return error(`File too large (max ${MAX_FILE_SIZE_MB}MB).`);
     }
-    setUploading(true);
+    setLastFile(file);
     try {
       const fd = new FormData();
       fd.append('resume', file);
-      const r = await api.post('/api/resumes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const r = await uploadFormDataWithProgress({
+        url: '/api/resumes/upload',
+        formData: fd,
+        filename: file.name,
+        onStateChange: setUploadState
+      });
       const created = r.data?.data?.resume;
       if (created) {
         setResumes((prev) => [created, ...prev]);
@@ -53,7 +64,6 @@ export default function JobMatch() {
     } catch (e) {
       error(errMsg(e, 'Resume validation failed'));
     } finally {
-      setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -115,11 +125,17 @@ export default function JobMatch() {
             <button
               type="button"
               className="btn"
-              disabled={uploading}
+              disabled={isUploading}
               onClick={() => fileRef.current?.click()}
             >
-              <Upload size={15} /> {uploading ? 'Validating…' : 'Upload Resume PDF'}
+              <Upload size={15} /> {isUploading ? 'Uploading…' : 'Upload Resume PDF'}
             </button>
+            {uploadState.status !== 'idle' && (
+              <UploadProgressBar
+                status={uploadState.status}
+                percent={uploadState.percent}
+              />
+            )}
           </div>
 
           <label>
@@ -142,8 +158,9 @@ export default function JobMatch() {
               onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
             />
           </label>
-          <button className="btn btn-primary" disabled={busy || uploading} style={{ justifySelf: 'start' }}>
-            {busy ? 'Matching…' : 'Compare'}
+          <button className="btn btn-primary" disabled={busy || isUploading} style={{ justifySelf: 'start' }}>
+            {busy && <Loader2 size={15} className="fc-spin" />}
+            {busy ? 'Analyzing job match…' : 'Compare'}
           </button>
         </form>
       </div>

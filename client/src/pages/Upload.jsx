@@ -1,14 +1,16 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, Lock, Sparkles } from 'lucide-react';
+import { FileText, Loader2, Lock, Sparkles } from 'lucide-react';
 import api from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useUsage } from '../context/UsageContext.jsx';
 import ResumeUploader from '../components/ResumeUploader.jsx';
 import GuestAuthModal from '../components/GuestAuthModal.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
+import { uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
 
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
+const INITIAL_UPLOAD = { status: 'idle', percent: 0, etaText: '', filename: '', error: '' };
 
 export default function Upload() {
   const { user } = useAuth();
@@ -16,35 +18,51 @@ export default function Upload() {
   const usage = globalUsage.ats;
   const { success, error } = useToast();
   const nav = useNavigate();
-  const [busy, setBusy] = useState(false);
+
+  const [uploadState, setUploadState] = useState(INITIAL_UPLOAD);
+  const [lastFile, setLastFile] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
   const [preview, setPreview] = useState('');
   const [resumeId, setResumeId] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const analyzingRef = useRef(false);
 
+  const isUploading = ['uploading', 'processing', 'validating'].includes(uploadState.status);
+
   const onFile = async (file) => {
     const ok = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     if (!ok.includes(file.type) && !/\.pdf$|\.docx$/i.test(file.name)) return error('Only PDF and DOCX allowed.');
     if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) return error(`File too large (max ${MAX_FILE_SIZE_MB}MB).`);
-    setBusy(true);
+
+    setLastFile(file);
+    setPreview('');
+    setResumeId(null);
+
     try {
       const fd = new FormData();
       fd.append('resume', file);
-      const r = await api.post('/api/resumes/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const r = await uploadFormDataWithProgress({
+        url: '/api/resumes/upload',
+        formData: fd,
+        filename: file.name,
+        onStateChange: setUploadState
+      });
       setPreview(r.data.data.preview);
       setResumeId(r.data.data.resume._id);
-      success('Resume uploaded & text extracted!');
-    } catch (e) { error(errMsg(e, 'Upload failed')); } finally { setBusy(false); }
+      success('Resume uploaded & validated!');
+    } catch (e) {
+      error(errMsg(e, 'Upload failed'));
+    }
   };
 
   const analyze = async () => {
-    if (analyzingRef.current) return;
+    if (analyzingRef.current || isUploading) return;
     if (!usage.authenticated && usage.remaining === 0) {
       setShowAuthModal(true);
       return;
     }
     analyzingRef.current = true;
-    setBusy(true);
+    setAnalyzing(true);
     try {
       const r = await api.post(`/api/analysis/${resumeId}`);
       if (r.data?.data?.usage) syncUsage('ats', r.data.data.usage);
@@ -59,7 +77,7 @@ export default function Upload() {
       }
     } finally {
       analyzingRef.current = false;
-      setBusy(false);
+      setAnalyzing(false);
     }
   };
 
@@ -88,12 +106,25 @@ export default function Upload() {
         </div>
       </div>
 
-      <div className="card card-glow"><ResumeUploader onFile={onFile} busy={busy} progress={60} /></div>
+      <div className="card card-glow">
+        <ResumeUploader
+          onFile={onFile}
+          busy={isUploading || analyzing}
+          uploadState={uploadState}
+          onRetry={lastFile ? () => onFile(lastFile) : undefined}
+        />
+      </div>
+
       {preview && (
         <div className="card card-glow">
-          <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 10 }}><FileText size={20} /> Extracted text preview</h3>
+          <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <FileText size={20} /> Extracted text preview
+          </h3>
           <pre className="muted" style={{ whiteSpace: 'pre-wrap', maxHeight: 280, overflow: 'auto', background: 'var(--bg-soft)', padding: 16, borderRadius: 14, border: '1px solid var(--border)' }}>{preview}</pre>
-          <button className="btn btn-primary" onClick={analyze} disabled={busy || !resumeId}>{busy ? 'Analyzing…' : 'Run AI analysis'}</button>
+          <button className="btn btn-primary" onClick={analyze} disabled={analyzing || isUploading || !resumeId}>
+            {analyzing && <Loader2 size={15} className="fc-spin" />}
+            {analyzing ? 'Running AI ATS analysis…' : 'Run AI analysis'}
+          </button>
         </div>
       )}
 
