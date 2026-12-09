@@ -98,12 +98,16 @@ export default function CandidateSearch() {
     if (!incoming.length) return;
 
     const validPdfs = incoming.filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+      (f) => f.size > 0 && (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))
     );
+    const emptyFiles = incoming.filter((f) => f.size === 0);
     const rejected = incoming.filter(
-      (f) => f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')
+      (f) => f.size > 0 && f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')
     );
 
+    if (emptyFiles.length) {
+      error(`Skipped ${emptyFiles.length} empty (0-byte) file(s).`);
+    }
     if (rejected.length) {
       error(`Skipped ${rejected.length} non-PDF file(s). Only PDF resumes are supported.`);
     }
@@ -112,16 +116,14 @@ export default function CandidateSearch() {
     setLastBatch(validPdfs);
     setUploading(true);
     const chunkSize = import.meta.env.PROD ? 1 : 10;
-    const totalBatchBytes = validPdfs.reduce((sum, f) => sum + (f.size || 0), 0);
-    const batchStartTime = Date.now();
-    let completedBatchBytes = 0;
+    const totalChunks = Math.ceil(validPdfs.length / chunkSize);
     let totalUploaded = 0;
     const failedItems = [];
 
     try {
       for (let i = 0; i < validPdfs.length; i += chunkSize) {
+        const chunkIndex = Math.floor(i / chunkSize);
         const chunk = validPdfs.slice(i, i + chunkSize);
-        const chunkBytes = chunk.reduce((sum, f) => sum + (f.size || 0), 0);
         const batchLabel = validPdfs.length > 1
           ? `Uploading (${Math.min(i + chunk.length, validPdfs.length)}/${validPdfs.length})`
           : '';
@@ -136,27 +138,15 @@ export default function CandidateSearch() {
             formData: fd,
             filename: chunkLabel,
             onStateChange: (st) => {
-              if (validPdfs.length === 1) {
+              if (totalChunks === 1) {
                 setUploadState({ ...st, labelOverride: '' });
                 return;
               }
-              const chunkLoaded = st.status === 'uploading'
-                ? Math.round((st.percent / 100) * chunkBytes)
-                : chunkBytes;
-              const overallLoaded = completedBatchBytes + chunkLoaded;
-              const overallPct = totalBatchBytes > 0
-                ? Math.min(100, Math.round((overallLoaded * 100) / totalBatchBytes))
-                : st.percent;
-              const elapsedSec = (Date.now() - batchStartTime) / 1000;
-              let etaText = '';
-              if (st.status === 'uploading' && elapsedSec >= 0.3 && overallLoaded > 0 && overallLoaded < totalBatchBytes) {
-                const remSec = Math.ceil((totalBatchBytes - overallLoaded) / (overallLoaded / elapsedSec));
-                etaText = remSec < 60 ? `~${remSec}s left` : `~${Math.floor(remSec / 60)}m ${remSec % 60}s left`;
-              }
+              const overallPct = Math.min(95, Math.round(((chunkIndex * 100) + st.percent) / totalChunks));
               setUploadState({
                 ...st,
+                status: st.status === 'completed' ? 'analyzing' : st.status,
                 percent: overallPct,
-                etaText,
                 labelOverride: st.status === 'uploading' ? batchLabel : ''
               });
             }
@@ -191,7 +181,7 @@ export default function CandidateSearch() {
             });
           });
         } finally {
-          completedBatchBytes += chunkBytes;
+          // Keep batch chunk loop resilient even if one chunk errors
         }
       }
 
@@ -420,6 +410,7 @@ export default function CandidateSearch() {
             {uploadState.status !== 'idle' && (
               <UploadProgressBar
                 status={uploadState.status}
+                stage={uploadState.stage}
                 percent={uploadState.percent}
               />
             )}

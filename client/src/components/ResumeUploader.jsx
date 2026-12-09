@@ -1,12 +1,13 @@
 import { UploadCloud } from 'lucide-react';
 import { useDropzone } from '../hooks/useDropzone.js';
 import UploadProgressBar from './UploadProgressBar.jsx';
+import { ACTIVE_UPLOAD_STATUSES } from '../utils/uploadWithProgress.js';
 
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
 
 export default function ResumeUploader({ onFile, busy, uploadState, onRetry }) {
   const { drag, handlers, inputRef } = useDropzone(onFile);
-  const isUploading = uploadState && ['uploading', 'processing', 'validating'].includes(uploadState.status);
+  const isUploading = uploadState && ACTIVE_UPLOAD_STATUSES.includes(uploadState.status);
 
   return (
     <div>
@@ -34,6 +35,7 @@ export default function ResumeUploader({ onFile, busy, uploadState, onRetry }) {
         {uploadState && uploadState.status !== 'idle' && (
           <UploadProgressBar
             status={uploadState.status}
+            stage={uploadState.stage}
             percent={uploadState.percent}
           />
         )}

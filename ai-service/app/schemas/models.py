@@ -10,7 +10,7 @@ class AnalyzeRequest(BaseModel):
 
 class MatchRequest(BaseModel):
     resume_text: str = Field(min_length=50, max_length=20000)
-    job_description: str = Field(min_length=50, max_length=20000)
+    job_description: str = Field(min_length=10, max_length=20000)
 
 class ImproveRequest(BaseModel):
     task: str = Field(pattern="^(summary|bullet|general)$")

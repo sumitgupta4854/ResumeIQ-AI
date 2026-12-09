@@ -4,8 +4,11 @@ import { env } from '../config/env.js';
 
 function fileFilter(req, file, cb) {
   const allowed = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-  const ext = path.extname(file.originalname).toLowerCase();
-  if ((allowed.includes(file.mimetype) || ['.pdf', '.docx'].includes(ext))) return cb(null, true);
+  const genericMime = !file.mimetype || file.mimetype === 'application/octet-stream';
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (allowed.includes(file.mimetype) || (genericMime && ['.pdf', '.docx'].includes(ext)) || (['.pdf', '.docx'].includes(ext) && !/^(image|video|audio|text\/html)\//i.test(file.mimetype))) {
+    return cb(null, true);
+  }
   cb(Object.assign(new Error('Only PDF and DOCX files are allowed'), { status: 400 }));
 }
 

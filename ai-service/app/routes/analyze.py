@@ -1,6 +1,8 @@
+import json
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from ..schemas.models import ExtractRequest, AnalyzeRequest, MatchRequest, ImproveRequest, CandidateMatchRequest, CandidateScreenRequest
-from ..services.parser import extract_text
+from ..services.parser import extract_text, extract_text_with_progress, warmup_pdf_engine
 from ..services.scoring import score_resume
 from ..services.matching import match_job, match_candidates
 from ..services.candidate_screening import screen_candidates
@@ -18,6 +20,30 @@ def extract(req: ExtractRequest):
         return {"text": text, "chars": len(text), "method": method}
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/extract-text-stream")
+def extract_stream(req: ExtractRequest):
+    def _gen():
+        try:
+            for evt in extract_text_with_progress(req.filename, req.file_base64):
+                if evt.get("stage") == "extracted":
+                    text = evt["text"][: settings.MAX_TEXT_CHARS]
+                    payload = {"stage": "extracted", "text": text, "chars": len(text), "method": evt["method"]}
+                    yield json.dumps(payload) + "\n"
+                else:
+                    yield json.dumps(evt) + "\n"
+        except ValueError as e:
+            yield json.dumps({"stage": "error", "statusCode": 422, "message": str(e)}) + "\n"
+        except Exception as e:
+            yield json.dumps({"stage": "error", "statusCode": 500, "message": f"Extraction failed: {e}"}) + "\n"
+
+    return StreamingResponse(_gen(), media_type="application/x-ndjson")
+
+
+@router.get("/warmup")
+def warmup():
+    return warmup_pdf_engine()
 
 @router.post("/analyze-resume")
 def analyze(req: AnalyzeRequest):

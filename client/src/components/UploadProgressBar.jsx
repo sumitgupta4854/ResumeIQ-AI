@@ -5,21 +5,26 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export default function UploadProgressBar({
   status = 'idle',
+  stage = '',
   percent = 0
 }) {
   if (!status || status === 'idle' || status === 'error') return null;
 
   const pct = Math.max(0, Math.min(100, Number(percent) || 0));
   const strokeDashoffset = CIRCUMFERENCE * (1 - pct / 100);
+  const a11yText = stage ? `${stage} (${pct}%)` : `${pct}%`;
 
   return (
     <div
       className="upload-circle-indicator"
       onClick={(e) => e.stopPropagation()}
       role="progressbar"
+      title={a11yText}
+      data-stage={stage || status}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
+      aria-valuetext={a11yText}
     >
       <svg
         className="upload-circle-svg"

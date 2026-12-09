@@ -228,3 +228,122 @@ def test_screen_candidates_dynamic_weights_and_token_boundaries():
     assert cands[1]["breakdown"]["experience"] is None
     assert cands[1]["breakdown"]["education"] is None
     assert cands[1]["breakdown"]["location"] is None
+
+
+def test_warmup_and_stream_extraction_pages_and_errors():
+    import base64
+    import json
+    import fitz
+
+    warm = client.get("/warmup")
+    assert warm.status_code == 200
+    assert warm.json()["warm"] is True
+
+    # 1) Valid 2-page PDF yields real loading_engine -> extracting (1/2, 2/2) -> extracted
+    doc = fitz.open()
+    p1 = doc.new_page()
+    p1.insert_text((72, 72), "Page 1: Alice Smith Python Developer\nalice@example.com\nSUMMARY\nBackend engineer.")
+    p2 = doc.new_page()
+    p2.insert_text((72, 72), "Page 2: EXPERIENCE\nBuilt REST APIs serving 10k users.\nSKILLS\nPython, SQL, Docker")
+    pdf_b64 = base64.b64encode(doc.tobytes()).decode("ascii")
+    doc.close()
+
+    r = client.post("/extract-text-stream", json={"filename": "resume.pdf", "file_base64": pdf_b64})
+    assert r.status_code == 200
+    events = [json.loads(line) for line in r.text.strip().splitlines() if line.strip()]
+    stages = [e["stage"] for e in events]
+    assert "loading_engine" in stages
+    extract_events = [e for e in events if e["stage"] == "extracting"]
+    assert [(e["pagesDone"], e["totalPages"]) for e in extract_events] == [(1, 2), (2, 2)]
+    assert events[-1]["stage"] == "extracted"
+    assert "Alice Smith" in events[-1]["text"]
+
+    # 2) Corrupt PDF yields clean error event (never hangs)
+    corrupt_b64 = base64.b64encode(b"%PDF-corrupt-garbage-bytes").decode("ascii")
+    rc = client.post("/extract-text-stream", json={"filename": "corrupt.pdf", "file_base64": corrupt_b64})
+    ce = [json.loads(line) for line in rc.text.strip().splitlines() if line.strip()]
+    assert ce[-1]["stage"] == "error"
+    assert "corrupt" in ce[-1]["message"].lower() or "unreadable" in ce[-1]["message"].lower()
+
+    # 3) Empty text PDF yields clear empty PDF error
+    edoc = fitz.open()
+    edoc.new_page()
+    empty_b64 = base64.b64encode(edoc.tobytes()).decode("ascii")
+    edoc.close()
+    re_ = client.post("/extract-text-stream", json={"filename": "empty.pdf", "file_base64": empty_b64})
+    ee = [json.loads(line) for line in re_.text.strip().splitlines() if line.strip()]
+    assert ee[-1]["stage"] == "error"
+    assert "empty pdf" in ee[-1]["message"].lower() or "no readable text" in ee[-1]["message"].lower()
+
+    # 4) Scanned PDF with embedded image & no text layer yields clear scanned PDF error
+    sdoc = fitz.open()
+    sp = sdoc.new_page()
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 20, 20), 0)
+    sp.insert_image(fitz.Rect(20, 20, 120, 120), pixmap=pix)
+    scanned_b64 = base64.b64encode(sdoc.tobytes()).decode("ascii")
+    sdoc.close()
+    rs = client.post("/extract-text-stream", json={"filename": "scanned.pdf", "file_base64": scanned_b64})
+    se = [json.loads(line) for line in rs.text.strip().splitlines() if line.strip()]
+    assert se[-1]["stage"] == "error"
+    assert "scanned pdf" in se[-1]["message"].lower()
+
+
+def test_resume_validator_non_it_and_jd_rejection():
+    from app.services.resume_validator import validate_resume_text
+
+    non_it = (
+        "Neha Kapoor\nneha@example.com | +91 9820011223\n"
+        "EDUCATION   EXPERIENCE\nB.Com Honors, Delhi University\n"
+        "Accounts Executive (Jan 2022 - Present)\n"
+        "Skills: Tally, GST, Auditing, Excel, Taxation, Financial Modeling"
+    )
+    ok, _ = validate_resume_text(non_it)
+    assert ok is True
+
+    jd = (
+        "Job Description\nAbout the role: We are looking for an engineer.\n"
+        "What you will bring: Python, SQL, AWS. Salary range: $100k-$130k. Equal opportunity employer. Apply now."
+    )
+    ok_jd, reason_jd = validate_resume_text(jd)
+    assert ok_jd is False
+    assert "valid resume" in reason_jd.lower()
+
+
+def test_improve_summary_and_bullet_distinct_clean_outputs():
+    # Summary with JD should produce 3 distinct, non-duplicate rewrites without 'Alternative:' prefix
+    rs = client.post("/improve-resume", json={
+        "task": "summary",
+        "original": "Summary: Hardworking python developer with 2 years experience in Django and SQL.",
+        "job_description": "Looking for Python Backend Developer with Django, PostgreSQL, Docker experience.",
+    })
+    assert rs.status_code == 200
+    s_data = rs.json()
+    assert len(s_data["suggestions"]) == 3
+    assert len(set(s_data["suggestions"])) == 3
+    assert all(not s.startswith("Alternative:") for s in s_data["suggestions"])
+    assert "Python" in s_data["why"] or "Django" in s_data["why"]
+
+    # Bullet should strip weak opener ('worked on building') and produce 3 clean distinct bullets
+    rb = client.post("/improve-resume", json={
+        "task": "bullet",
+        "original": "- worked on building python backend REST APIs for internal tools",
+        "job_description": "Python FastAPI REST API developer",
+    })
+    assert rb.status_code == 200
+    b_data = rb.json()
+    assert len(b_data["suggestions"]) == 3
+    assert len(set(b_data["suggestions"])) == 3
+    for bullet in b_data["suggestions"]:
+        assert not bullet.lower().startswith("worked on")
+        assert "building python" not in bullet.lower()
+        assert "started with a strong verb" not in bullet.lower()
+        assert not bullet.startswith("Alternative:")
+
+    # Bullet with existing number preserves it without prompting to add metric
+    rb_num = client.post("/improve-resume", json={
+        "task": "bullet",
+        "original": "Reduced database query latency by 40% using PostgreSQL indexes",
+    })
+    assert rb_num.status_code == 200
+    assert "40%" in rb_num.json()["suggestions"][0]
+    assert "preserved" in rb_num.json()["why"].lower()

@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import api from './services/api.js';
 import Navbar from './components/Navbar.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import AppLayout from './layouts/AppLayout.jsx';
@@ -14,6 +16,11 @@ import Settings from './pages/Settings.jsx';
 import CandidateSearch from './pages/CandidateSearch.jsx';
 
 export default function App() {
+  useEffect(() => {
+    // Preload backend PDF engine & wake serverless/Render container on initial page load
+    api.get('/api/resumes/warmup').catch(() => {});
+  }, []);
+
   return (
     <BrowserRouter>
       <Navbar />

@@ -3,8 +3,9 @@ import { Resume } from '../models/Resume.js';
 import { CandidateResume } from '../models/CandidateResume.js';
 import { CandidateScreening } from '../models/CandidateScreening.js';
 import { GuestUsage } from '../models/GuestUsage.js';
-import { aiFetch } from '../services/aiClient.js';
+import { aiFetch, aiStream } from '../services/aiClient.js';
 import { validateResumeText } from '../utils/resumeValidator.js';
+import { validateUploadedFileBuffer } from '../utils/fileSignature.js';
 
 const FREE_GUEST_LIMIT = 5;
 
@@ -52,24 +53,66 @@ export async function listUploadedCandidateResumes(req, res, next) {
 }
 
 export async function uploadCandidateResumes(req, res, next) {
+  const isStream = req.query.stream === '1' || req.query.stream === 'true';
   try {
     const files = req.files || [];
     if (!files.length) {
+      if (isStream) {
+        res.status(400).setHeader('Content-Type', 'application/x-ndjson');
+        res.write(`${JSON.stringify({ stage: 'error', statusCode: 400, message: 'Please upload at least one PDF resume.' })}\n`);
+        return res.end();
+      }
       return res.status(400).json({ success: false, error: { message: 'Please upload at least one PDF resume.' } });
+    }
+
+    if (isStream) {
+      res.status(200);
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.write(`${JSON.stringify({ stage: 'loading_engine' })}\n`);
     }
 
     const uploaded = [];
     const failed = [];
 
-    for (const file of files) {
+    for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
+      const file = files[fileIdx];
       try {
-        const extracted = await aiFetch('/extract-text', {
-          body: {
-            filename: file.originalname,
-            file_base64: file.buffer.toString('base64')
-          },
-          timeoutMs: 30000
-        });
+        const sigCheck = validateUploadedFileBuffer(file, { allowDocx: false });
+        if (!sigCheck.valid) {
+          failed.push({ filename: file.originalname, error: sigCheck.message });
+          continue;
+        }
+        let extracted;
+        if (isStream) {
+          extracted = await aiStream('/extract-text-stream', {
+            body: {
+              filename: file.originalname,
+              file_base64: file.buffer.toString('base64')
+            },
+            timeoutMs: 45000,
+            onEvent: (evt) => {
+              if (evt.stage === 'extracting') {
+                const filePages = Math.max(1, evt.totalPages || 1);
+                const frac = (evt.pagesDone || 1) / filePages;
+                const totalSteps = Math.max(1, files.length * filePages);
+                const doneSteps = Math.max(1, Math.round((fileIdx + frac) * filePages));
+                res.write(`${JSON.stringify({ stage: 'extracting', pagesDone: doneSteps, totalPages: totalSteps })}\n`);
+              } else if (evt.stage === 'loading_engine' && fileIdx === 0) {
+                res.write(`${JSON.stringify(evt)}\n`);
+              }
+            }
+          });
+          res.write(`${JSON.stringify({ stage: 'analyzing' })}\n`);
+        } else {
+          extracted = await aiFetch('/extract-text', {
+            body: {
+              filename: file.originalname,
+              file_base64: file.buffer.toString('base64')
+            },
+            timeoutMs: 30000
+          });
+        }
         const text = (extracted?.text || '').trim();
         const validation = validateResumeText(text);
         if (!validation.valid) {
@@ -97,12 +140,31 @@ export async function uploadCandidateResumes(req, res, next) {
       }
     }
 
-    res.status(uploaded.length ? 201 : 422).json({
+    const payload = {
       success: uploaded.length > 0,
       data: { uploaded, failed },
       ...(uploaded.length === 0 ? { error: { message: failed[0]?.error || 'No valid PDFs could be processed.' } } : {})
-    });
-  } catch (e) { next(e); }
+    };
+    if (isStream) {
+      if (uploaded.length === 0) {
+        res.write(`${JSON.stringify({ stage: 'error', statusCode: 422, message: payload.error.message })}\n`);
+      } else {
+        res.write(`${JSON.stringify({ stage: 'done', payload })}\n`);
+      }
+      return res.end();
+    }
+
+    res.status(uploaded.length ? 201 : 422).json(payload);
+  } catch (e) {
+    if (isStream) {
+      if (!res.headersSent) {
+        res.status(e.status || 422).setHeader('Content-Type', 'application/x-ndjson');
+      }
+      res.write(`${JSON.stringify({ stage: 'error', statusCode: e.status || 422, message: e.message || 'Upload failed' })}\n`);
+      return res.end();
+    }
+    next(e);
+  }
 }
 
 export async function getUploadedCandidatePdf(req, res, next) {

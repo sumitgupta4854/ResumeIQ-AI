@@ -29,7 +29,7 @@ export const changePasswordSchema = Joi.object({
 export const jobMatchSchema = Joi.object({
   resumeId: Joi.string().required(),
   jobTitle: Joi.string().max(140).allow('', null).optional(),
-  jobDescription: Joi.string().min(50).max(20000).required()
+  jobDescription: Joi.string().trim().min(10).max(20000).required()
 });
 
 export const candidateSearchSchema = Joi.object({
@@ -51,12 +51,12 @@ export const candidateScreenSchema = Joi.object({
 });
 
 export const improveSummarySchema = Joi.object({
-  summary: Joi.string().min(20).max(5000).required(),
+  summary: Joi.string().trim().min(10).max(5000).required(),
   jobDescription: Joi.string().max(20000).allow('', null).optional()
 });
 
 export const improveBulletSchema = Joi.object({
-  bullet: Joi.string().min(10).max(2000).required(),
+  bullet: Joi.string().trim().min(10).max(2000).required(),
   jobDescription: Joi.string().max(20000).allow('', null).optional()
 });
 

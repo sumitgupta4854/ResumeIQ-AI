@@ -3,27 +3,85 @@ import { Resume } from '../models/Resume.js';
 import { Analysis } from '../models/Analysis.js';
 import { JobMatch } from '../models/JobMatch.js';
 import { env } from '../config/env.js';
-import { aiFetch } from '../services/aiClient.js';
+import { aiFetch, aiStream } from '../services/aiClient.js';
 import { validateResumeText } from '../utils/resumeValidator.js';
+import { validateUploadedFileBuffer } from '../utils/fileSignature.js';
 
-function extOf(filename) {
-  return path.extname(filename || '').toLowerCase().replace('.', '');
+function writeNdjson(res, payload) {
+  res.write(`${JSON.stringify(payload)}\n`);
+}
+
+export async function warmupResumeEngine(req, res) {
+  try {
+    const warm = await aiFetch('/warmup', { method: 'GET', timeoutMs: 25000 }).catch(() => ({ warm: false }));
+    res.json({ success: true, data: { warm: Boolean(warm?.warm) } });
+  } catch {
+    res.json({ success: true, data: { warm: false } });
+  }
 }
 
 export async function uploadResume(req, res, next) {
+  const isStream = req.query.stream === '1' || req.query.stream === 'true';
   try {
-    if (!req.file) return res.status(400).json({ success: false, error: { message: 'No file uploaded. Attach a PDF or DOCX.' } });
-    const ext = extOf(req.file.originalname) === 'docx' ? 'docx' : 'pdf';
-    // Keep the upload in memory; serverless filesystems may be read-only.
-    const extracted = await aiFetch('/extract-text', {
-      body: { filename: req.file.originalname, file_base64: req.file.buffer.toString('base64') }
-    });
+    if (!req.file) {
+      if (isStream) {
+        res.status(400).setHeader('Content-Type', 'application/x-ndjson');
+        writeNdjson(res, { stage: 'error', statusCode: 400, message: 'No file uploaded. Attach a PDF or DOCX.' });
+        return res.end();
+      }
+      return res.status(400).json({ success: false, error: { message: 'No file uploaded. Attach a PDF or DOCX.' } });
+    }
+
+    const sigCheck = validateUploadedFileBuffer(req.file, { allowDocx: true });
+    if (!sigCheck.valid) {
+      if (isStream) {
+        res.status(sigCheck.status).setHeader('Content-Type', 'application/x-ndjson');
+        writeNdjson(res, { stage: 'error', statusCode: sigCheck.status, message: sigCheck.message });
+        return res.end();
+      }
+      return res.status(sigCheck.status).json({ success: false, error: { message: sigCheck.message } });
+    }
+
+    const ext = sigCheck.ext;
+    let extracted;
+
+    if (isStream) {
+      res.status(200);
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      res.setHeader('Cache-Control', 'no-cache');
+      writeNdjson(res, { stage: 'loading_engine' });
+
+      extracted = await aiStream('/extract-text-stream', {
+        body: { filename: req.file.originalname, file_base64: req.file.buffer.toString('base64') },
+        onEvent: (evt) => {
+          if (evt.stage === 'loading_engine' || evt.stage === 'extracting') {
+            writeNdjson(res, evt);
+          }
+        }
+      });
+      writeNdjson(res, { stage: 'analyzing' });
+    } else {
+      // Keep the upload in memory; serverless filesystems may be read-only.
+      extracted = await aiFetch('/extract-text', {
+        body: { filename: req.file.originalname, file_base64: req.file.buffer.toString('base64') }
+      });
+    }
+
     const text = (extracted?.text || '').slice(0, 100000);
     if (!text || text.trim().length < 50) {
-      return res.status(422).json({ success: false, error: { message: 'Could not extract readable text. File may be scanned, encrypted, corrupt, or empty.' } });
+      const msg = 'Could not extract readable text. File may be scanned, encrypted, corrupt, or empty.';
+      if (isStream) {
+        writeNdjson(res, { stage: 'error', statusCode: 422, message: msg });
+        return res.end();
+      }
+      return res.status(422).json({ success: false, error: { message: msg } });
     }
     const validation = validateResumeText(text);
     if (!validation.valid) {
+      if (isStream) {
+        writeNdjson(res, { stage: 'error', statusCode: 422, message: validation.reason });
+        return res.end();
+      }
       return res.status(422).json({ success: false, error: { message: validation.reason } });
     }
 
@@ -38,8 +96,23 @@ export async function uploadResume(req, res, next) {
       extractedText: retain ? text : '',
       textRetained: retain
     });
-    res.status(201).json({ success: true, data: { resume, preview: text.slice(0, 2000), method: extracted?.method } });
-  } catch (e) { next(e); }
+
+    const payload = { success: true, data: { resume, preview: text.slice(0, 2000), method: extracted?.method } };
+    if (isStream) {
+      writeNdjson(res, { stage: 'done', payload });
+      return res.end();
+    }
+    res.status(201).json(payload);
+  } catch (e) {
+    if (isStream) {
+      if (!res.headersSent) {
+        res.status(e.status || 422).setHeader('Content-Type', 'application/x-ndjson');
+      }
+      writeNdjson(res, { stage: 'error', statusCode: e.status || 422, message: e.message || 'Upload failed' });
+      return res.end();
+    }
+    next(e);
+  }
 }
 
 export async function listResumes(req, res, next) {

@@ -4,7 +4,7 @@ import api from '../services/api.js';
 import SkillBadge from '../components/SkillBadge.jsx';
 import UploadProgressBar from '../components/UploadProgressBar.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
-import { uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
+import { ACTIVE_UPLOAD_STATUSES, uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
 
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
 const INITIAL_UPLOAD = { status: 'idle', percent: 0, etaText: '', filename: '', error: '' };
@@ -26,7 +26,7 @@ export default function JobMatch() {
   const [uploadState, setUploadState] = useState(INITIAL_UPLOAD);
   const [lastFile, setLastFile] = useState(null);
 
-  const isUploading = ['uploading', 'processing', 'validating'].includes(uploadState.status);
+  const isUploading = ACTIVE_UPLOAD_STATUSES.includes(uploadState.status);
 
   useEffect(() => {
     api.get('/api/resumes').then((r) => {
@@ -41,6 +41,9 @@ export default function JobMatch() {
     const ok = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     if (!ok.includes(file.type) && !/\.pdf$|\.docx$/i.test(file.name)) {
       return error('Only PDF and DOCX files are allowed.');
+    }
+    if (!file.size) {
+      return error('File is empty (0 bytes). Please choose a valid resume file.');
     }
     if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
       return error(`File too large (max ${MAX_FILE_SIZE_MB}MB).`);
@@ -133,6 +136,7 @@ export default function JobMatch() {
             {uploadState.status !== 'idle' && (
               <UploadProgressBar
                 status={uploadState.status}
+                stage={uploadState.stage}
                 percent={uploadState.percent}
               />
             )}
@@ -151,9 +155,9 @@ export default function JobMatch() {
             Job description
             <textarea
               className="textarea"
-              placeholder="Paste job description (min 50 chars)…"
+              placeholder="Paste job description (min 10 chars)…"
               required
-              minLength={50}
+              minLength={10}
               value={form.jobDescription}
               onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
             />

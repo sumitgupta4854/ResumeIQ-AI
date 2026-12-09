@@ -1,5 +1,5 @@
 import express from 'express';
-import { uploadResume, listResumes, getResume, deleteResume } from '../controllers/resumeController.js';
+import { uploadResume, warmupResumeEngine, listResumes, getResume, deleteResume } from '../controllers/resumeController.js';
 import { authRequired } from '../middleware/auth.js';
 import { guestOrAuth } from '../middleware/guestOrAuth.js';
 import { validateObjectIdParam } from '../middleware/validate.js';
@@ -7,6 +7,7 @@ import { upload } from '../middleware/upload.js';
 import { env } from '../config/env.js';
 
 const router = express.Router();
+router.get('/warmup', warmupResumeEngine);
 router.post('/upload', guestOrAuth, (req, res, next) => {
   upload.single('resume')(req, res, (err) => {
     if (err) {

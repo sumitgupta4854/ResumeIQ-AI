@@ -7,7 +7,7 @@ import { useUsage } from '../context/UsageContext.jsx';
 import ResumeUploader from '../components/ResumeUploader.jsx';
 import GuestAuthModal from '../components/GuestAuthModal.jsx';
 import { useToast, errMsg } from '../context/ToastContext.jsx';
-import { uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
+import { ACTIVE_UPLOAD_STATUSES, uploadFormDataWithProgress } from '../utils/uploadWithProgress.js';
 
 const MAX_FILE_SIZE_MB = import.meta.env.PROD ? 4 : 5;
 const INITIAL_UPLOAD = { status: 'idle', percent: 0, etaText: '', filename: '', error: '' };
@@ -27,11 +27,12 @@ export default function Upload() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const analyzingRef = useRef(false);
 
-  const isUploading = ['uploading', 'processing', 'validating'].includes(uploadState.status);
+  const isUploading = ACTIVE_UPLOAD_STATUSES.includes(uploadState.status);
 
   const onFile = async (file) => {
     const ok = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     if (!ok.includes(file.type) && !/\.pdf$|\.docx$/i.test(file.name)) return error('Only PDF and DOCX allowed.');
+    if (!file.size) return error('File is empty (0 bytes). Please choose a valid resume file.');
     if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) return error(`File too large (max ${MAX_FILE_SIZE_MB}MB).`);
 
     setLastFile(file);
