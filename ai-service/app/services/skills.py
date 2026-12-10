@@ -31,9 +31,28 @@ SKILL_TAXONOMY = {
     "Soft Skills": [
         "communication", "leadership", "teamwork", "problem solving",
         "time management", "adaptability", "collaboration", "mentoring",
-        "agile", "scrum", "stakeholder management",
+        "agile", "scrum", "stakeholder management", "public speaking",
     ],
-    "Tools": ["jira", "figma", "postman", "vs code", "notion", "slack"],
+    "Tools": [
+        "jira", "figma", "postman", "vs code", "notion", "slack",
+        "ms office", "ms word", "powerpoint", "google sheets", "google docs",
+        "google workspace", "photoshop", "autocad", "solidworks", "matlab",
+    ],
+    "Education & Teaching": [
+        "teaching", "english", "lesson planning", "classroom management",
+        "curriculum development", "tutoring", "grading", "grammar",
+        "student assessment", "educational technology",
+    ],
+    "Business & Finance": [
+        "accounting", "tally", "gst", "auditing", "bookkeeping",
+        "financial modeling", "taxation", "budgeting", "sap", "quickbooks",
+        "recruitment", "onboarding", "payroll", "crm", "seo",
+        "project management", "supply chain", "logistics", "customer service",
+        "data entry", "report writing", "sales", "marketing",
+    ],
+    "Healthcare": [
+        "patient care", "clinical", "nursing", "pharmacy", "diagnosis",
+    ],
 }
 
 # Maps variant spellings/shorthand to canonical lowercase taxonomy entries.
@@ -62,6 +81,23 @@ SKILL_ALIASES = {
     "ci cd": "ci/cd",
     "ci-cd": "ci/cd",
     "powerbi": "power bi",
+    "ms excel": "excel",
+    "microsoft excel": "excel",
+    "microsoft word": "ms word",
+    "microsoft office": "ms office",
+    "ms powerpoint": "powerpoint",
+    "lesson plan": "lesson planning",
+    "teacher": "teaching",
+    "teachers": "teaching",
+    "educator": "teaching",
+    "instructor": "teaching",
+    "tutor": "tutoring",
+    "teaching english": "teaching",
+    "english teaching": "teaching",
+    "class management": "classroom management",
+    "curriculum design": "curriculum development",
+    "troubleshooting": "problem solving",
+    "basic troubleshooting": "problem solving",
     "js": "javascript",
     "ts": "typescript",
     "golang": "go",
@@ -170,16 +206,77 @@ def find_weak_phrases(text: str):
     return [w for w in WEAK_WORDS if re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low)]
 
 
+def format_skill_label(skill: str) -> str:
+    """Return consistent display label for a normalized/canonical skill."""
+    canon = canonicalize_skill(skill)
+    special = {
+        "sql": "SQL", "aws": "AWS", "gcp": "GCP", "html": "HTML", "css": "CSS",
+        "nlp": "NLP", "llm": "LLM", "ci/cd": "CI/CD", "rest api": "REST API",
+        "node.js": "Node.js", "next.js": "Next.js", "postgresql": "PostgreSQL",
+        "mongodb": "MongoDB", "fastapi": "FastAPI", "power bi": "Power BI",
+        "javascript": "JavaScript", "typescript": "TypeScript", "c++": "C++", "c#": "C#",
+        "ms office": "MS Office", "ms word": "MS Word", "google sheets": "Google Sheets",
+        "google docs": "Google Docs", "google workspace": "Google Workspace",
+        "gst": "GST", "sap": "SAP",
+        "crm": "CRM", "seo": "SEO", "autocad": "AutoCAD", "matlab": "MATLAB",
+    }
+    if canon in special:
+        return special[canon]
+    return " ".join(w.capitalize() for w in canon.split())
+
+
+def deduplicate_keywords(terms: list[str], limit: int = 20) -> list[str]:
+    """Deduplicate multi-word and single-word keywords cleanly without redundant subsets."""
+    cleaned = []
+    seen_exact = set()
+    for raw in terms or []:
+        norm = re.sub(r"\s+", " ", (raw or "").strip().lower())
+        if len(norm) < 3 or norm in _STOPWORD_ADDITIONS or norm in seen_exact:
+            continue
+        seen_exact.add(norm)
+        cleaned.append(norm)
+
+    out = []
+    for term in cleaned:
+        if " " not in term:
+            # Drop single unigram if already covered by an existing multi-word keyword
+            if any(term in existing.split() for existing in out if " " in existing):
+                continue
+        else:
+            toks = tuple(sorted(term.split()))
+            if any(tuple(sorted(existing.split())) == toks for existing in out if " " in existing):
+                continue
+            # Remove earlier subset unigrams now covered by this multi-word phrase
+            out = [
+                existing for existing in out
+                if (" " in existing) or (existing not in term.split())
+            ]
+        out.append(term)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def keywords(text: str, top_n: int = 40):
     from sklearn.feature_extraction.text import TfidfVectorizer
+    norm_text = re.sub(r"\s+", " ", (text or "").strip().lower())
+    if not norm_text:
+        return []
     try:
-        vec = TfidfVectorizer(stop_words="english", max_features=top_n, ngram_range=(1, 2))
-        vec.fit_transform([text or ""])
-        feats = [f for f in vec.get_feature_names_out() if f.lower() not in _STOPWORD_ADDITIONS]
-        return list(feats)[:top_n]
+        vec = TfidfVectorizer(stop_words="english", max_features=top_n * 2, ngram_range=(1, 2))
+        mat = vec.fit_transform([norm_text])
+        names = vec.get_feature_names_out()
+        scores = mat.toarray()[0]
+        ranked = [
+            names[i]
+            for i in scores.argsort()[::-1]
+            if names[i].lower() not in _STOPWORD_ADDITIONS
+        ]
+        return deduplicate_keywords(ranked, limit=top_n)
     except Exception:
-        toks = [t for t in tokenize(text) if len(t) > 3 and t not in _STOPWORD_ADDITIONS]
+        toks = [t for t in tokenize(norm_text) if len(t) > 3 and t not in _STOPWORD_ADDITIONS]
         freq = {}
         for t in toks:
             freq[t] = freq.get(t, 0) + 1
-        return [w for w, _ in sorted(freq.items(), key=lambda x: -x[1])[:top_n]]
+        ranked = [w for w, _ in sorted(freq.items(), key=lambda x: -x[1])]
+        return deduplicate_keywords(ranked, limit=top_n)

@@ -86,7 +86,7 @@ _STOPWORDS = set(
     "excellent must should plus knowledge working work ability able candidate candidates developer "
     "engineer role position job please who that this have has ideal someone candidate's are is be "
     "we you our their his her they them it as well also very highly minimum least new great "
-    "responsibilities requirements qualifications preferred plus".split()
+    "responsibilities requirements qualifications preferred plus cs us uk fresher entry degree bachelor master intern".split()
 )
 _NOISE_START = {
     "strong", "good", "excellent", "solid", "proven", "deep", "extensive", "hands", "hands-on",
@@ -195,7 +195,7 @@ def detect_education(text: str) -> str:
 
 def detect_degree(text: str) -> str:
     m = re.search(
-        r"\b((?:b|m)\.?\s?(?:tech|e|sc|a|com|ca|s|ed|ba)\b|mba\b|phd\b|bachelor(?:'?s)?\b|master(?:'?s)?\b)"
+        r"\b((?:b|m)\.?\s?(?:tech|e|sc|a|com|ca|ed|ba)\b|m\.?\s?s\.?(?!\s*(?:excel|word|office|powerpoint|access|project|sql|dos|windows|teams))\b|b\.?\s?s\.?\b|mba\b|phd\b|bachelor(?:'?s)?\b|master(?:'?s)?\b)"
         r"[^.\n]{0,60}",
         text or "",
         re.I,
@@ -257,19 +257,20 @@ def detect_salary(text: str) -> str:
 def extract_skills(text: str):
     """Return (skills, by_category) merging the shared taxonomy with detected skill phrases."""
     taxonomy_skills, by_category = _filter_taxonomy(text)
-    merged = {s.lower(): s for s in taxonomy_skills}
+    merged = {canonicalize_skill(s): s for s in taxonomy_skills}
 
-    low = (text or "").lower()
+    low = re.sub(r"\s+", " ", (text or "").lower()).strip()
     markers = [
         "with", "using", "using:", "knowledge of", "experience in", "experience with",
         "skills", "skills:", "stack", "tech stack", "technologies", "proficient in",
-        "expertise in", "familiar with", "worked with",
+        "proficiency in", "expertise in", "familiar with", "worked with", "looking for",
+        "required", "requirements", "must have",
     ]
     for marker in markers:
         for match in re.finditer(r"\b" + re.escape(marker) + r"\b[:\s]+([^.;\n]{2,120})", low):
             for token in re.split(r"[,/&]|\band\b|\bor\b", match.group(1)):
-                token = token.strip().strip("().-•*")
-                if not (2 <= len(token) <= 25):
+                token = re.sub(r"\s+", " ", token.strip().strip("().-•*"))
+                if not (2 <= len(token) <= 28):
                     continue
                 if re.search(r"\d", token):
                     continue
@@ -280,8 +281,9 @@ def extract_skills(text: str):
                     continue
                 if not token.replace(" ", "").isalpha():
                     continue
-                if token not in merged:
-                    merged[token] = _canonical(token)
+                canon = canonicalize_skill(token)
+                if canon not in merged:
+                    merged[canon] = _canonical(canon)
     return list(merged.values()), by_category
 
 

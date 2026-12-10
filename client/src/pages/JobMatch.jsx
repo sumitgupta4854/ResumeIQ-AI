@@ -240,19 +240,45 @@ export default function JobMatch() {
             </div>
           )}
 
-          <div className="grid grid-2">
-            <div className="card" style={{ borderLeft: '4px solid var(--green)', background: 'var(--card-soft)' }}>
-              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--green)' }}>
-                <Check size={18} /> Matched skills
-              </p>
-              <div>{m.matchedSkills.length ? m.matchedSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
-            </div>
-            <div className="card" style={{ borderLeft: '4px solid var(--amber)', background: 'var(--card-soft)' }}>
-              <p style={{ fontWeight: 700, marginTop: 0, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--amber)' }}>
-                <X size={18} /> Missing skills (prioritized)
-              </p>
-              <div>{m.missingSkills.length ? m.missingSkills.map((s) => <SkillBadge key={s} skill={s} />) : <span className="muted">None</span>}</div>
-            </div>
+          <div className="grid grid-2 jm-skills-grid">
+            {(() => {
+              const matchedList = m.matchedSkills || [];
+              const missingList = m.missingSkills || [];
+              const hasMatched = matchedList.length > 0;
+              const hasMissing = missingList.length > 0;
+              return (
+                <>
+                  <div className={`card jm-skill-card ${hasMatched ? 'jm-skill-card-matched' : 'jm-skill-card-neutral'}`}>
+                    <p className="jm-skill-head">
+                      <Check size={18} /> Matched Skills
+                    </p>
+                    <div className="jm-skill-list">
+                      {hasMatched ? (
+                        matchedList.map((s) => <SkillBadge key={s} skill={s} />)
+                      ) : (
+                        <span className="jm-skill-empty">No matching skills found</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className={`card jm-skill-card ${hasMissing ? 'jm-skill-card-missing' : 'jm-skill-card-neutral'}`}>
+                    <p className="jm-skill-head">
+                      <X size={18} /> Missing Skills (prioritized)
+                    </p>
+                    <div className="jm-skill-list">
+                      {hasMissing ? (
+                        missingList.map((s) => <SkillBadge key={s} skill={s} />)
+                      ) : (
+                        <span className="jm-skill-empty">
+                          {raw?.has_jd_skills === false || (!hasMatched && !hasMissing)
+                            ? 'No required skills detected in Job Description'
+                            : 'All detected JD skills matched'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <p style={{ margin: 0 }}><strong>Missing keywords:</strong> <span className="muted">{m.missingKeywords.join(', ') || '—'}</span></p>

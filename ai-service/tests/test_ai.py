@@ -347,3 +347,76 @@ def test_improve_summary_and_bullet_distinct_clean_outputs():
     assert rb_num.status_code == 200
     assert "40%" in rb_num.json()["suggestions"][0]
     assert "preserved" in rb_num.json()["why"].lower()
+
+
+def test_job_match_non_it_skills_prioritization_and_keyword_dedup():
+    from app.services.candidate import detect_degree
+
+    # 'MS Excel' must NOT falsely match as Master of Science degree
+    assert detect_degree("Skills: MS Excel, Basic Troubleshooting, Problem Solving") == ""
+
+    # Teaching resume vs English Teacher JD with domain skills + phrasing variations
+    teaching_resume = (
+        "Sonia Gupta\nsonia@example.com | +91 9811122334\n"
+        "SUMMARY\nDedicated educator skilled in English grammar, communication, and MS Excel.\n"
+        "EDUCATION\nB.Ed, Delhi University\n"
+        "SKILLS\nEnglish, Communication, MS Excel, Problem Solving\n"
+    )
+
+    # 'teacher english' short JD extracts BOTH Teaching and English and deduplicates subset keywords
+    eng_only_resume = (
+        "Sonia Gupta\nsonia@example.com | +91 9811122334\n"
+        "SUMMARY\nGraduated in English literature with strong communication and MS Excel.\n"
+        "EDUCATION\nB.A. English, Delhi University\n"
+        "SKILLS\nEnglish, Communication, MS Excel, Problem Solving\n"
+    )
+    short_teacher = client.post("/match-job", json={"resume_text": eng_only_resume, "job_description": "teacher english"})
+    assert short_teacher.status_code == 200
+    st = short_teacher.json()
+    assert st["has_jd_skills"] is True
+    assert "English" in st["matched_skills"]
+    assert "Teaching" in st["missing_skills"]
+    assert len(st["missing_keywords"]) == len(set(st["missing_keywords"]))
+    assert not ("teacher" in st["missing_keywords"] and "teacher english" in st["missing_keywords"])
+    teaching_jd = (
+        "Hiring English Teacher. Required: Lesson Planning, Classroom Management, English, Curriculum Design. "
+        "Preferred: Educational Technology."
+    )
+    res = client.post("/match-job", json={"resume_text": teaching_resume, "job_description": teaching_jd})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["has_jd_skills"] is True
+    assert "English" in data["matched_skills"]
+    assert "Lesson Planning" in data["missing_skills"]
+    assert "Classroom Management" in data["missing_skills"]
+    assert "Curriculum Development" in data["missing_skills"]
+    # Preferred skill should rank after mandatory missing skills
+    assert data["missing_skills"].index("Lesson Planning") < data["missing_skills"].index("Educational Technology")
+    # Missing keywords should not duplicate subset single word when multi-word phrase exists
+    kws = data["missing_keywords"]
+    assert len(kws) == len(set(kws))
+
+    # JD without explicit skills sets has_jd_skills=False so UI never confuses it with 'None'
+    abstract_jd = "Seeking dedicated coordinator with strong dedication for full time daytime office work."
+    res_empty = client.post("/match-job", json={"resume_text": teaching_resume, "job_description": abstract_jd})
+    assert res_empty.status_code == 200
+    assert res_empty.json()["has_jd_skills"] is False
+    assert res_empty.json()["matched_skills"] == []
+    assert res_empty.json()["missing_skills"] == []
+
+    # Office resume with Google Sheets & MS Word matches cleanly
+    office_resume = (
+        "Ankit Sharma\nankit@example.com\n"
+        "SKILLS\nMS Word, MS Excel, MS PowerPoint, Google Sheets, Communication\n"
+        "EDUCATION\nB.Com, Mumbai University"
+    )
+    office_jd = "Office Coordinator required: MS Word, Excel, Google Sheets, Data Entry."
+    res_office = client.post("/match-job", json={"resume_text": office_resume, "job_description": office_jd})
+    assert res_office.status_code == 200
+    assert "Google Sheets" in res_office.json()["matched_skills"]
+    assert "MS Word" in res_office.json()["matched_skills"]
+    assert "Data Entry" in res_office.json()["missing_skills"]
+
+    # Invalid whitespace-only JD returns 422 instead of silent empty output
+    bad = client.post("/match-job", json={"resume_text": teaching_resume, "job_description": "          "})
+    assert bad.status_code == 422

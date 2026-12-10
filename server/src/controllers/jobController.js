@@ -20,11 +20,26 @@ export async function matchJob(req, res, next) {
     }
     const resume = await Resume.findOne({ _id: resumeId, userId: req.user._id });
     if (!resume) return res.status(404).json({ success: false, error: { message: 'Resume not found' } });
-    if (!resume.extractedText) return res.status(422).json({ success: false, error: { message: 'Resume text not retained' } });
-    const validation = validateResumeText(resume.extractedText);
+    const resumeText = (resume.extractedText || '').trim();
+    const jdText = (jobDescription || '').trim();
+    if (!resumeText || resumeText.length < 50) {
+      return res.status(422).json({ success: false, error: { message: 'Resume text is empty or not retained. Please upload your resume again.' } });
+    }
+    if (!jdText || jdText.length < 10) {
+      return res.status(400).json({ success: false, error: { message: 'Job description is too short or empty.' } });
+    }
+    const validation = validateResumeText(resumeText);
     if (!validation.valid) return res.status(422).json({ success: false, error: { message: validation.reason } });
 
-    const result = await aiFetch('/match-job', { body: { resume_text: resume.extractedText, job_description: jobDescription } });
+    const effectiveJd = jobTitle && !jdText.toLowerCase().includes(jobTitle.trim().toLowerCase())
+      ? `${jobTitle.trim()}\n${jdText}`
+      : jdText;
+
+    const result = await aiFetch('/match-job', { body: { resume_text: resumeText, job_description: effectiveJd } });
+    if (!result || typeof result.match_score !== 'number') {
+      console.error('matchJob received unexpected AI payload:', result);
+      return res.status(502).json({ success: false, error: { message: 'Job matching engine returned an invalid response.' } });
+    }
     const retain = req.user.preferences?.retainResumeText ?? env.retainText;
     const eligibilityScore = result.eligibility_score ?? result.match_score;
     const verdict = result.verdict || fallbackVerdict(eligibilityScore);

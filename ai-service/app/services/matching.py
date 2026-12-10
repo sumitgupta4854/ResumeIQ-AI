@@ -1,12 +1,14 @@
+import logging
 import re
 from typing import List
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from .skills import canonicalize_skill, find_skills, keywords
+from .skills import canonicalize_skill, deduplicate_keywords, find_skills, format_skill_label, keywords
 from .candidate import (
     analyze_requirements,
     extract_profile,
+    extract_skills,
     EDUCATION_ORDER,
     detect_education,
     detect_degree,
@@ -26,6 +28,8 @@ from .scoring_engine import (
 
 _MANDATORY_RE = re.compile(r"\b(required|must\s+have|mandatory|essential|minimum\s+qualification|minimum\s+requirement)\b", re.I)
 _PREFERRED_RE = re.compile(r"\b(preferred|nice\s+to\s+have|good\s+to\s+have|bonus|plus|desired|advantageous)\b", re.I)
+
+logger = logging.getLogger("resumeiq.matching")
 
 
 def _clamp(value, low=0, high=100):
@@ -68,25 +72,70 @@ def _weighted_average(items):
     return clamp_score(sum(val * w for val, w in active) / total_w)
 
 
+def _normalize_text(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _extract_unified_skills(text: str):
+    """Combine taxonomy skills + dynamic phrase skills with normalized canonical keys."""
+    tax_skills, _ = find_skills(text)
+    dyn_skills, _ = extract_skills(text)
+    merged = {}
+    for s in list(tax_skills) + list(dyn_skills):
+        canon = canonicalize_skill(s)
+        if not canon or len(canon) < 2:
+            continue
+        if canon not in merged:
+            merged[canon] = format_skill_label(canon)
+    return merged
+
+
+def _rank_skills_by_jd_importance(skill_keys: set[str], label_map: dict[str, str], job_description: str, mand_set: set[str]) -> list[str]:
+    """Order skills by JD importance: mandatory clause > frequency > earlier mention > alphabetical."""
+    low_jd = _normalize_text(job_description)
+
+    def _priority(key: str):
+        is_mand = 1 if key in mand_set else 0
+        freq = len(re.findall(r"(?<![a-z0-9+#.])" + re.escape(key) + r"(?![a-z0-9+#])", low_jd))
+        pos = low_jd.find(key)
+        early = -pos if pos >= 0 else -100000
+        return (-is_mand, -freq, -early, label_map[key].lower())
+
+    return [label_map[k] for k in sorted(skill_keys, key=_priority)]
+
+
 def match_job(resume_text: str, job_description: str):
-    r_skills, _ = find_skills(resume_text)
-    j_skills, _ = find_skills(job_description)
-    rset = {canonicalize_skill(s) for s in r_skills}
-    jset = {canonicalize_skill(s) for s in j_skills}
-    jmap = {canonicalize_skill(s): s for s in j_skills}
-    matched = sorted(jmap[k] for k in (rset & jset))
-    missing = sorted(jmap[k] for k in (jset - rset))
+    clean_resume = (resume_text or "").strip()
+    clean_jd = (job_description or "").strip()
+    if len(clean_resume) < 50 or len(clean_resume.split()) < 8:
+        logger.warning("match_job rejected empty or insufficient resume text (chars=%d)", len(clean_resume))
+        raise ValueError("Resume text is empty or unreadable. Please re-upload a valid resume.")
+    if len(clean_jd) < 10 or len(clean_jd.split()) < 2:
+        logger.warning("match_job rejected invalid job description (chars=%d)", len(clean_jd))
+        raise ValueError("Job description is too short or invalid. Please provide clearer role requirements.")
 
-    mand_text, pref_text = _split_jd_clauses(job_description)
-    mand_skills_raw, _ = find_skills(mand_text)
-    pref_skills_raw, _ = find_skills(pref_text)
-    mand_set = {canonicalize_skill(s) for s in mand_skills_raw} if mand_skills_raw else set(jset)
-    pref_set = {canonicalize_skill(s) for s in pref_skills_raw} - mand_set
+    r_map = _extract_unified_skills(clean_resume)
+    j_map = _extract_unified_skills(clean_jd)
+    rset = set(r_map.keys())
+    jset = set(j_map.keys())
 
-    mandatory_satisfied = sorted(jmap.get(k, k) for k in (mand_set & rset))
-    mandatory_missing = sorted(jmap.get(k, k) for k in (mand_set - rset))
-    preferred_matched = sorted(jmap.get(k, k) for k in (pref_set & rset))
-    preferred_missing = sorted(jmap.get(k, k) for k in (pref_set - rset))
+    mand_text, pref_text = _split_jd_clauses(clean_jd)
+    mand_map = _extract_unified_skills(mand_text) if mand_text else {}
+    pref_map = _extract_unified_skills(pref_text) if pref_text else {}
+    mand_set = set(mand_map.keys()) if mand_map else set(jset)
+    pref_set = set(pref_map.keys()) - mand_set
+
+    matched_keys = rset & jset
+    missing_keys = jset - rset
+    matched = _rank_skills_by_jd_importance(matched_keys, j_map, clean_jd, mand_set)
+    missing = _rank_skills_by_jd_importance(missing_keys, j_map, clean_jd, mand_set)
+
+    mandatory_satisfied = _rank_skills_by_jd_importance(mand_set & rset, {**j_map, **mand_map}, clean_jd, mand_set)
+    mandatory_missing = _rank_skills_by_jd_importance(mand_set - rset, {**j_map, **mand_map}, clean_jd, mand_set)
+    preferred_matched = sorted({**j_map, **pref_map}.get(k, format_skill_label(k)) for k in (pref_set & rset))
+    preferred_missing = sorted({**j_map, **pref_map}.get(k, format_skill_label(k)) for k in (pref_set - rset))
+
+    logger.debug("match_job skills: resume=%d jd=%d matched=%d missing=%d", len(rset), len(jset), len(matched), len(missing))
 
     _, bodies = parse_resume_sections(resume_text)
     exp_info = extract_work_experience(resume_text, bodies)
@@ -199,9 +248,10 @@ def match_job(resume_text: str, job_description: str):
     explain_bits.append("Diagnostic alignment score only — not a guarantee of shortlisting or hiring.")
     score_explanation = " ".join(explain_bits)
 
-    jd_keys = keywords(job_description, 30)
-    rl = (resume_text or "").lower()
-    missing_kw = [k for k in jd_keys if k.lower() not in rl][:15]
+    jd_keys = keywords(clean_jd, 30)
+    rl = _normalize_text(clean_resume)
+    raw_missing_kw = [k for k in jd_keys if k.lower() not in rl]
+    missing_kw = deduplicate_keywords(raw_missing_kw, limit=15)
 
     strengths = []
     if matched:
@@ -255,6 +305,8 @@ def match_job(resume_text: str, job_description: str):
         "skill_overlap_ratio": round(skill_ratio, 3),
         "matched_skills": matched,
         "missing_skills": missing,
+        "jd_skills_count": len(jset),
+        "has_jd_skills": len(jset) > 0,
         "mandatory_satisfied": mandatory_satisfied,
         "mandatory_missing": mandatory_missing,
         "preferred_matched": preferred_matched,

@@ -59,6 +59,8 @@ def analyze(req: AnalyzeRequest):
 def match(req: MatchRequest):
     try:
         return match_job(req.resume_text[: settings.MAX_TEXT_CHARS], req.job_description[: settings.MAX_TEXT_CHARS])
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Match failed: {e}")
 

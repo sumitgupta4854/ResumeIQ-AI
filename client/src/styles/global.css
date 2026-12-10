@@ -841,3 +841,106 @@ main.section > .grid { animation: fc-fade-up .2s ease-out; }
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+
+/* ---------------- Job Match Skill Comparison Cards ---------------- */
+.jm-skills-grid {
+  align-items: stretch;
+}
+.jm-skill-card {
+  height: 100%;
+  padding: 18px 20px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: none;
+}
+.jm-skill-card-matched {
+  background: #ECFDF5;
+  border: 1px solid #10B981;
+  color: #047857;
+}
+.jm-skill-card-missing {
+  background: #FFF7ED;
+  border: 1px solid #F59E0B;
+  color: #C2410C;
+}
+.jm-skill-card-neutral {
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  color: #334155;
+}
+.jm-skill-head {
+  margin: 0;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jm-skill-card-matched .jm-skill-head,
+.jm-skill-card-matched .jm-skill-head svg {
+  color: #047857;
+}
+.jm-skill-card-missing .jm-skill-head,
+.jm-skill-card-missing .jm-skill-head svg {
+  color: #C2410C;
+}
+.jm-skill-card-neutral .jm-skill-head,
+.jm-skill-card-neutral .jm-skill-head svg {
+  color: #64748B;
+}
+.jm-skill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.jm-skill-card-matched .badge {
+  margin: 0;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.38);
+  color: #047857;
+}
+.jm-skill-card-missing .badge {
+  margin: 0;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #C2410C;
+}
+.jm-skill-empty {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+[data-theme="dark"] .jm-skill-card-matched {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: #10B981;
+  color: #6EE7B7;
+}
+[data-theme="dark"] .jm-skill-card-matched .jm-skill-head,
+[data-theme="dark"] .jm-skill-card-matched .jm-skill-head svg,
+[data-theme="dark"] .jm-skill-card-matched .badge {
+  color: #6EE7B7;
+}
+[data-theme="dark"] .jm-skill-card-missing {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: #F59E0B;
+  color: #FDBA74;
+}
+[data-theme="dark"] .jm-skill-card-missing .jm-skill-head,
+[data-theme="dark"] .jm-skill-card-missing .jm-skill-head svg,
+[data-theme="dark"] .jm-skill-card-missing .badge {
+  color: #FDBA74;
+}
+[data-theme="dark"] .jm-skill-card-neutral {
+  background: var(--card-soft);
+  border-color: var(--border);
+  color: var(--text);
+}
+[data-theme="dark"] .jm-skill-card-neutral .jm-skill-head,
+[data-theme="dark"] .jm-skill-card-neutral .jm-skill-head svg {
+  color: #94A3B8;
+}
